@@ -32,6 +32,8 @@ html,body{margin:0;height:100%;background:var(--deep);color:var(--cream);overflo
 #lv{display:flex;gap:8px;background:#0e2226b0;border-radius:30px;padding:5px}
 #lv button{border:0;border-radius:24px;background:transparent;color:var(--cream);font-family:inherit;font-weight:800;font-size:14px;letter-spacing:.1em;padding:11px 16px;cursor:pointer}
 #lv button.on{background:var(--amber);color:var(--ink)}
+#nm{width:min(70vw,260px);border:2px solid #f6f0e0aa;border-radius:30px;background:#0e2226cc;color:var(--cream);font-family:inherit;font-weight:800;font-size:20px;letter-spacing:.12em;text-align:center;text-transform:uppercase;padding:14px 10px}
+#nm[hidden]{display:none}
 #how,#mine,#big{border:0;background:#0e2226b0;color:var(--cream);font-family:inherit;font-weight:700;font-size:13px;line-height:1;letter-spacing:.12em;padding:13px 14px;border-radius:30px;cursor:pointer}
 h1{position:absolute;left:16px;top:max(12px,env(safe-area-inset-top));margin:0;font-size:20px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;display:flex;align-items:center;gap:.4em;color:var(--ink)}
 h1 svg{width:1.3em;height:1.3em}
@@ -98,7 +100,7 @@ h1 svg{width:1.3em;height:1.3em}
     <button class="rb" id="all" style="order:1" aria-label="Play all"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12.5-7.5a1 1 0 0 0 0-1.8L8.5 3.6A1 1 0 0 0 7 4.5z"/></svg></button>
   </div>
 </div>
-<div id="title" hidden><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">BIG SCREEN</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">PHONE ELSEWHERE</button></div></div>
+<div id="title" hidden><input id="nm" hidden maxlength="10" placeholder="YOUR NAME" autocomplete="off" aria-label="Your name"><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">PLAY TOGETHER</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">PHONE ELSEWHERE</button></div></div>
 <div id="place" hidden>
   <h2>WHERE IS THE PHONE?</h2>
   <button class="pc" data-p="leg"><canvas></canvas><div><b>ON MY LEG</b><span>Hold it flat on your thigh. It feels your leg move. You can see it and tap it.</span></div></button>
@@ -1599,6 +1601,7 @@ const SFX = {
 Object.assign(SFX, { plink: () => tone(392, .2, 'sine', .18, .7), ready: () => { plip(700); setTimeout(() => plip(940), 130); }, lost: () => tone(300, .25, 'sine', .16, .7), win: () => { SFX.splash(); smp('bubbles', .7); } });   // drops and splashes, nothing that rings
 let sayN = 0;
 function say(txt, urgent) {
+  if (SENSOR) return;   // a joined phone stays quiet; the shared screen does the talking
   if (window.__say) window.__say(txt);
   if (!S.voice || !txt || !('speechSynthesis' in window)) return;
   try { if (urgent) { speechSynthesis.cancel(); sayN = 0; } else if (sayN >= SAY_MAX) return;   // a backlog of old instructions is worse than a dropped one
@@ -1635,7 +1638,7 @@ async function tiltStart() {
 }
 function tiltSignal(dt) {   // angle between where gravity points on the phone now and where it points at rest
   const amp = TAMP[G.id][S.ex[G.id].size - 1];
-  if (SIM) { const cyc = T % 4.2, p = st === 'play' && !G.busy ? (cyc < .8 ? 0 : cyc < 1.6 ? ease((cyc - .8) / .8) : cyc < 3.2 ? 1 : cyc < 3.9 ? 1 - ease((cyc - 3.2) / .7) : 0) : 0, a = p * amp * 1.4 * Math.PI / 180; TILT.g = [0, Math.sin(a), Math.cos(a)]; TILT.t = T; }
+  if (SIM) { const cyc = T % 4.2, p = (st === 'play' || st === 'tv') && !G.busy ? (cyc < .8 ? 0 : cyc < 1.6 ? ease((cyc - .8) / .8) : cyc < 3.2 ? 1 : cyc < 3.9 ? 1 - ease((cyc - 3.2) / .7) : 0) : 0, a = p * amp * 1.4 * Math.PI / 180; TILT.g = [0, Math.sin(a), Math.cos(a)]; TILT.t = T; }
   const g = TILT.g; if (!g) return { s: 0, side: 0 };
   const b = TILT.base || (TILT.base = g.slice()), ang = Math.acos(clamp(g[0] * b[0] + g[1] * b[1] + g[2] * b[2], -1, 1)) * 180 / Math.PI, k = 1 - Math.exp(-dt * (ang < amp * .3 ? 2.5 : .04));
   for (let i = 0; i < 3; i++) b[i] += (g[i] - b[i]) * k; const n = Math.hypot(b[0], b[1], b[2]) || 1; for (let i = 0; i < 3; i++) b[i] /= n;
@@ -2534,7 +2537,7 @@ function draw() {
   c.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (st === 'title') { sceneTitle(); cmdRing(); return; }
   if (st === 'tv') return sceneTV();
-  if (SENSOR && (st === 'intro' || st === 'play')) { coach(st === 'play', 'WATCH THE BIG SCREEN'); const col = PCOL[Math.max(0, myNum) % PCOL.length], fs = Math.min(W * .09, u * 9); c.textAlign = 'center'; c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.lineJoin = 'round'; c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; const txt = NET.cam === 'fail' ? 'CAMERA NEEDED' : NET.state === 'fail' ? 'NO CONNECTION' : (myNum >= 0 ? `PLAYER ${myNum + 1}` : 'JOINING') + '   ' + G.n; c.strokeText(txt, W / 2, H - fs * .7); c.fillStyle = NET.cam === 'fail' || NET.state === 'fail' ? C.red : col; c.fillText(txt, W / 2, H - fs * .7); return; }
+  if (SENSOR && (st === 'intro' || st === 'play')) { sensorScreen(); return; }
   if (st === 'howto') return sceneHow();
   if (st === 'home') { sceneHome(); cmdRing(); return; }
   if (st === 'load') { creek(H * .3, H * .86); c.fillStyle = '#0e2226aa'; c.fillRect(0, 0, W, H); for (let i = 0; i < 3; i++) { const k = (T * .6 + i / 3) % 1; c.globalAlpha = 1 - k; c.strokeStyle = C.cream; c.lineWidth = u; c.beginPath(); c.ellipse(W / 2, H / 2, u * 30 * k, u * 9 * k, 0, 0, TAU); c.stroke(); } c.globalAlpha = 1; return; }
@@ -2583,77 +2586,97 @@ function netSend(msg) { if (!NET.on || NET.busy > 2) return; NET.busy++; jf(room
 function netPoll(onMsg, every) { if (!NET.on) return; jf(roomUrl('poll') + `?peerId=${encodeURIComponent(NET.id)}&after=${NET.seq}`, null, 6000).then(d => { NET.err = 0; NET.state = 'ok'; NET.seq = Math.max(NET.seq, d.seq || 0); (d.messages || []).forEach(e => { if (e && e.from !== NET.id && e.msg) onMsg(e.from, e.msg); }); }).catch(() => { if (++NET.err > 4) NET.state = 'fail'; }).finally(() => { if (NET.err >= NET_ERR_MAX) { NET.on = false; NET.state = 'fail'; note('relay', 'gave up after ' + NET.err + ' failed polls'); return; } setTimeout(() => netPoll(onMsg, every), NET.err ? 1200 : every); }); }
 function netLeave() { if (NET.on) { NET.on = false; jf(roomUrl('leave'), { peerId: NET.id }, 3000).catch(e => note('async', e)); } }
 
-/* a phone that scanned the code: this player's camera */
-let SENSOR = false, myNum = -1, sendT = 0;
+/* PLAY TOGETHER, as it is meant to be used:
+   One phone hosts. Its owner casts it to the television and also plays, with the phone on their thigh.
+   Everyone else scans the code on the television, types a name, and plays with their own phone on their own thigh.
+   The hosted screen shows every player lifting, each player's score, who leads, and who wins. A round is first to
+   TV.goal lifts; reps before the start or after the finish do not score. A joined phone sends its movement signal and
+   its rep count five times a second and nothing else. If a phone will not share its motion it falls back to its camera. */
+let SENSOR = false, myNum = -1, myRank = 0, myName = '', sendT = 0;
+const cleanName = t => String(t || '').replace(/[^A-Za-z0-9 ]/g, '').trim().slice(0, 10).toUpperCase();
 async function sensorStart() {
-  PLACE = 'prop';
-  $('title').hidden = true; audio(); wake(); SENSOR = true; newGame('free'); st = 'load'; xBtn.hidden = false;
-  say('Lean the phone up, about waist high, facing you. Take three big steps back. Then watch the big screen.');
-  netJoin(Q.get('join'), 'PHONE').then(() => netPoll((from, m) => { if (m.type === 'tv' && m.num && m.num[NET.id] != null) myNum = m.num[NET.id]; }, 1500)).catch(e => note('async', e));
-  if (!SIM) { try { await Promise.all([startCam(), loadPose()]); } catch (e) { NET.cam = 'fail'; } }
+  $('title').hidden = true; audio(); wake(); AUTO = false; myName = cleanName($('nm').value);
+  PLACE = SIM || await tiltStart() ? 'leg' : 'prop';                                     // asked for inside the tap
+  say(PLACE === 'leg' ? 'Phone flat on your thigh. Watch the big screen.' : 'Lean the phone up, three big steps away. Watch the big screen.');
+  SENSOR = true; newGame('free'); st = 'load'; xBtn.hidden = false;
+  netJoin(Q.get('join'), 'PHONE').then(() => netPoll((from, m) => { if (m.type !== 'tv') return; if (m.num && m.num[NET.id] != null) myNum = m.num[NET.id]; if (m.rank && m.rank[NET.id] != null) myRank = m.rank[NET.id]; }, 1500)).catch(e => note('join', e));
+  if (PLACE === 'prop' && !SIM) { try { await Promise.all([startCam(), loadPose()]); } catch (e) { NET.cam = 'fail'; note('camera', e); } }
   st = 'intro';
 }
-function sensorSend() {
-  let pts = null;
-  if (lm) { const v = lm.filter(p => p.visibility > .4); if (v.length > 3) { const xs = v.map(p => p.x * asp), ys = v.map(p => p.y), span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-    const A = G.nav || (G.nav = { s: span, x: cx, y: cy }); A.s += (span - A.s) * .2; A.x += (cx - A.x) * .25; A.y += (cy - A.y) * .25;
-    pts = NPTS.flatMap(i => vis(i) ? [Math.round((lm[i].x * asp - A.x) / A.s * 1000), Math.round((lm[i].y - A.y) / A.s * 1000)] : [9999, 9999]); } }
-  netSend({ type: 'p', ok: seen('free') ? 1 : 0, pts, s: +clamp(G.sd).toFixed(2), h: G.hold > 0 ? 1 : 0, j: NPTS.indexOf(G.side), n: G.n, f: framing() });
+function sensorSend() { netSend({ type: 'p', ok: seen('free') ? 1 : 0, s: +clamp(G.sd).toFixed(2), h: G.hold > 0 ? 1 : 0, n: G.n, name: myName }); }
+function sensorScreen() {   // a joined phone shows three things: the order, your count, your place
+  const col = PCOL[Math.max(0, myNum) % PCOL.length], bad = NET.cam === 'fail' ? 'CAMERA NEEDED' : NET.state === 'fail' ? 'NO CONNECTION' : '', f = px => `800 ${px}px ui-rounded,system-ui,sans-serif`;
+  if (PLACE === 'prop') coach(st === 'play', 'WATCH THE BIG SCREEN'); else if (st === 'intro') legCard(); else { c.fillStyle = '#0e2226'; c.fillRect(0, 0, W, H); const s = clamp(G.sd); c.fillStyle = G.hold > 0 ? '#7ee081' : col; c.globalAlpha = .28; c.fillRect(0, H * (1 - s), W, H * s); c.globalAlpha = 1; stepStrip(); }
+  c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+  if (st === 'play' && PLACE === 'leg') { c.font = f(u * 34); c.fillStyle = C.cream; c.fillText(G.n, W / 2, H * .62); }
+  const tag = bad || (myNum >= 0 ? (myName || 'PLAYER ' + (myNum + 1)) + (myRank ? '   ' + ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][myRank - 1] : '') : 'JOINING'), fs = Math.min(W * .085, u * 8.5, W * 1.5 / tag.length);
+  c.font = f(fs); c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(tag, W / 2, H - fs); c.fillStyle = bad ? C.red : col; c.fillText(tag, W / 2, H - fs);
 }
 
-/* the big screen */
-const TV = { pl: {}, order: [], total: 0, cre: [], fx: [], url: '', qr: null, tell: 0, mile: 0 };
-const tvActive = () => TV.order.map(id => TV.pl[id]).filter(p => T - p.last < 5);
+/* the hosting phone: it is the shared screen and it is also a player */
+const TV = { pl: {}, order: [], total: 0, cre: [], fx: [], url: '', qr: null, tell: 0, goal: 10, round: 0, startAt: 0, win: null, lead: '', leadAt: -9 };
+const tvPlayers = () => TV.order.map(id => TV.pl[id]).filter(p => p.me || T - p.last < 6);
+const score = p => Math.max(0, p.n - p.base);
+const ranked = () => tvPlayers().slice().sort((a, b) => score(b) - score(a) || a.i - b.i);
+function tvAdd(id, name, me) {               // I5: the room holds as many players as there are colours
+  if (TV.order.length >= PCOL.length) return null;
+  const p = TV.pl[id] = { id, i: TV.order.length, name: name || 'P' + (TV.order.length + 1), n: 0, base: 0, s: 0, h: 0, ok: 1, last: T, me: !!me }; TV.order.push(id); return p;
+}
+function tvRound(why) {                      // everyone back to zero, a short count-in
+  TV.round++; TV.win = null; TV.lead = ''; TV.startAt = T + 4.5; tvPlayers().forEach(p => { p.base = p.n; });
+  say(`${why} First to ${TV.goal} lifts wins. Three. Two. One. Lift.`, true);
+}
 async function tvStart() {
-  $('title').hidden = true; home.hidden = true; xBtn.hidden = false; audio(); ambient(true); music(true); wake(); newGame('free'); st = 'tv';
+  $('title').hidden = true; home.hidden = true; xBtn.hidden = false; audio(); ambient(true); music(true); wake(); AUTO = false; PLACE = 'leg';
+  const motion = SIM || await tiltStart();                                             // asked for inside the tap, so the host can play
+  newGame('free'); st = 'tv'; TV.pl = {}; TV.order = []; TV.total = 0; TV.cre = []; TV.fx = []; TV.round = 0; TILT.base = null;
+  const me = tvAdd('me', 'YOU', true); me.ok = motion ? 1 : 0;
   const code = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
-  TV.url = location.origin + location.pathname + '?join=' + code; try { TV.qr = window.ThunderQRCodeMatrix(TV.url, 'M'); } catch (e) { TV.qr = null; }
-  say('Big screen ready. Point a phone camera at the code. Each phone is one player.');
-  try { await netJoin(code, 'SCREEN'); netPoll(tvMsg, 220); } catch (e) { say('The room did not open. Check the internet connection, then tap big screen again.'); }
+  TV.url = location.origin + location.pathname + '?join=' + code; try { TV.qr = window.ThunderQRCodeMatrix(TV.url, 'M'); } catch (e) { TV.qr = null; note('qr', e); }
+  try { await netJoin(code, 'SCREEN'); netPoll(tvMsg, 220); tvRound('Cast this phone to the television. Everyone scan the code. Phones flat on thighs.'); }
+  catch (e) { note('room', e); tvRound('No connection, so nobody can join. You can still lose to yourself.'); }
 }
 function tvMsg(from, m) {
   if (m.type !== 'p') return; let p = TV.pl[from];
-  if (!p && TV.order.length >= PCOL.length) return;   // the room is full
-  if (!p) { p = TV.pl[from] = { i: TV.order.length, n: m.n || 0, reps: 0, was: false }; TV.order.push(from); SFX.ready();
-    say(`Player ${p.i + 1} joined. Lean your phone up, about waist high, facing you. Take three big steps back. When your figure here turns bright, move an arm or a leg, and hold it.`); }
-  Object.assign(p, { last: T, pts: m.pts, s: m.s, h: m.h, j: m.j, ok: m.ok, f: m.f });
-  if (m.ok && !p.was) { p.was = true; say(`Player ${p.i + 1}, I can read you. Move, and hold.`); }
-  if (m.n > p.n) { const k = Math.min(3, m.n - p.n); p.n = m.n; for (let q = 0; q < k; q++) tvRep(p); } else p.n = m.n;
+  if (!p) { p = tvAdd(from, cleanName(m.name)); if (!p) return; p.n = p.base = m.n || 0; SFX.ready(); tvRound(`${p.name} joined.`); }
+  p.last = T; p.s = m.s; p.h = m.h; p.ok = m.ok; if (m.name && !p.named) { p.name = cleanName(m.name) || p.name; p.named = true; }
+  if (m.n > p.n) { const d = m.n - p.n, k = Math.min(3, d); p.n = m.n; p.base += d - k; for (let q = 0; q < k; q++) tvRep(p); } else if (m.n < p.n) { p.base = Math.max(0, p.base - (p.n - m.n)); p.n = m.n; }   // at most three lifts are credited per message
 }
 function tvRep(p) {
-  TV.total++; p.reps++; TV.fx.push({ p, j: p.j, t: 0 }); if (TV.cre.length >= CRE_MAX) TV.cre.shift(); TV.cre.push(TV.total); SFX.plink((p.reps - 1) % 10); SFX.splash();
-  const N = Math.max(1, tvActive().length);
-  if (TV.total >= (TV.mile + 1) * 10 * N) { TV.mile++; SFX.win(); say(HEALTH > .7 ? 'The creek is clean. Keep it clean.' : `${TV.total}. Look at the water.`, true); }
-  else if (TV.total % 5 === 0) say(String(TV.total), true);
+  if (TV.win || T < TV.startAt) { p.base++; return; }                                   // a lift before the start or after the finish is not scored, and takes nothing away
+  TV.total++; TV.fx.push({ p, t: 0 }); if (TV.cre.length >= CRE_MAX) TV.cre.shift(); TV.cre.push(TV.total); SFX.splash(); if (p.me) buzz(70);
+  const r = ranked(), top = r[0], last = r[r.length - 1];
+  if (score(p) >= TV.goal) { TV.win = { p, at: T }; SFX.win(); say(`${p.name} wins. ` + (r.length > 1 ? `${last.name}, that was hard to watch.` : 'Against nobody. It still counts, barely.'), true); return; }
+  if (r.length > 1 && top.id !== TV.lead && score(top) > score(r[1]) && T - TV.leadAt > 5) { TV.lead = top.id; TV.leadAt = T; say(`${top.name} leads. ${last.name}, the canary is ahead of you.`, true); }
 }
-function tvTick(dt) { TV.fx.forEach(f => f.t += dt); TV.fx = TV.fx.filter(f => f.t < 1.4); if ((TV.tell -= dt) <= 0) { TV.tell = 2; const num = {}; TV.order.forEach(id => num[id] = TV.pl[id].i); netSend({ type: 'tv', num }); } }
+function tvTick(dt) {
+  TV.fx.forEach(f => { f.t += dt; }); TV.fx = TV.fx.filter(f => f.t < 1.4);             // I5: effects expire
+  const me = TV.pl.me; if (me && (SIM || TILT.on)) { const r = tiltSignal(dt); G.sd += (clamp(r.s, -.2, 1.1) - G.sd) * (1 - Math.exp(-dt * 10)); me.s = clamp(G.sd); if (repStep(G, r.s, dt, EX.free.hold)) { me.n++; G.n = score(me); tvRep(me); } me.h = G.hold > 0 ? 1 : 0; me.ok = SIM || (TILT.g && T - TILT.t < 1.5) ? 1 : 0; }
+  if (TV.win && T - TV.win.at > 9) tvRound('Again.');
+  if ((TV.tell -= dt) <= 0) { TV.tell = 2; const num = {}, rank = {}; TV.order.forEach(id => { num[id] = TV.pl[id].i; }); ranked().forEach((p, k) => { rank[p.id] = k + 1; }); netSend({ type: 'tv', num, rank }); }
+}
 function drawQR(x, y, size) { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(x, y, size, size, size * .05); c.fill(); if (!TV.qr) return; const m = TV.qr, n = m.length, q = 3, cell = size / (n + q * 2); c.fillStyle = '#0e2226'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m[r][k]) c.fillRect(x + (k + q) * cell, y + (r + q) * cell, cell + .6, cell + .6); }
-function netBones(p, bx, by, h, col) {
-  const pt = i => { const k = NPTS.indexOf(i); return k < 0 || !p.pts || p.pts[k * 2] === 9999 ? null : [bx - p.pts[k * 2] / 1000 * h, by + p.pts[k * 2 + 1] / 1000 * h]; }, lw = Math.max(4, h * .028);
-  p.P = pt; c.lineCap = 'round'; c.lineJoin = 'round';
-  [1.9, 1].forEach(k => BONES.forEach(([a, b]) => { const A = pt(a), Bp = pt(b); if (!A || !Bp) return; c.lineWidth = lw * k; c.strokeStyle = k > 1 ? '#0e2226' : p.ok ? col : '#f6f0e077'; c.beginPath(); c.moveTo(...A); c.lineTo(...Bp); c.stroke(); }));
-  const hd = pt(0), a = pt(11), b = pt(12); if (hd && a && b) { const r = Math.max(lw * 1.4, Math.hypot(a[0] - b[0], a[1] - b[1]) * .2); c.fillStyle = '#0e2226'; c.beginPath(); c.arc(hd[0], hd[1], r + lw * .45, 0, TAU); c.fill(); c.fillStyle = p.ok ? col : '#f6f0e077'; c.beginPath(); c.arc(hd[0], hd[1], r, 0, TAU); c.fill(); }
-  const j = pt(NPTS[p.j]); if (j && p.s > .12) { c.fillStyle = p.h || p.s >= 1 ? '#7ee081' : '#fff'; c.beginPath(); c.arc(j[0], j[1], lw * (1 + p.s * 1.6), 0, TAU); c.fill(); }
-}
 function sceneTV() {
-  const wy = H * .3, bed = H * .88, act = tvActive(), N = act.length, f = (px, w = 700) => `${w} ${px}px ui-rounded,system-ui,sans-serif`; creek(wy, bed);
-  TV.cre.forEach((n, i) => { const a = T * (.25 + (i % 4) * .05) + n * 2.1, k = n % 4, x = W * (.5 + Math.cos(a) * (.34 + (i % 3) * .05)), y = lerp(wy + u * 10, bed - u * 8, (n * 37 % 10) / 10) + Math.sin(a * 2) * u * 2; c.save();
-    if (k === 2) { c.translate(W * ((n * .23) % .8 + .1) + Math.sin(T + n) * u * 3, wy * (.35 + (n % 3) * .18) + Math.sin(T * 2.2 + n) * u * 3); c.rotate(-.35); dun(u * 9, Math.abs(Math.sin(T * 22 + n))); }
-    else if (k === 3) { c.translate(W * ((n * .31) % .84 + .08), bed + u * 3); sprite(n, n * 5 + T * .5, u * 17); }
-    else { c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 9, T * 12 + n) : trout(u * 22, T * 6 + n); } c.restore(); });
+  const land = W > H * 1.1, ps = tvPlayers(), N = ps.length, alone = N < 2, wy = H * (land ? .62 : alone ? .82 : .56), bed = H * .93, r = ranked(), lead = r[0], f = (px, w = 800) => `${w} ${px}px ui-rounded,system-ui,sans-serif`;
+  G.scr = 0; creek(wy, bed);
+  TV.cre.forEach((n, i) => { const a = T * (.25 + (i % 4) * .05) + n * 2.1, k = n % 3, x = W * (.5 + Math.cos(a) * (.36 + (i % 3) * .05)), y = lerp(wy + u * 8, bed - u * 5, (n * 37 % 10) / 10) + Math.sin(a * 2) * u * 2; c.save(); c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 8, T * 12 + n) : trout(u * 20, T * 6 + n); c.restore(); });
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
-  const out = (txt, x, y, px, col, w) => { c.font = f(px, w); c.lineWidth = px * .22; c.strokeStyle = '#0e2226'; c.strokeText(txt, x, y); c.fillStyle = col; c.fillText(txt, x, y); };
-  act.forEach((p, k) => { const bx = W * (k + 1) / (N + 1), h = Math.min(H * .46, W / (N + 1) * .9), by = H * .55, col = PCOL[p.i % PCOL.length];
-    if (p.pts) netBones(p, bx, by, h, col);
-    out(`P${p.i + 1}   ${p.reps}`, bx, by + h * .62 + u * 5, u * 6, col, 800);
-    if (!p.ok) out(FRAME_WORD[p.f] || 'STEP INTO VIEW', bx, by - h * .6, u * 4.4, C.red, 800); });
-  TV.fx.forEach(fx => { const q = fx.p.P && fx.p.P(NPTS[fx.j]); if (!q) return; ripples(q[0], q[1], fx.t / 1.4); drops(q[0], q[1], fx.t, 9, .9); });
-  if (N) { out(String(TV.total), W / 2, u * 17, u * 15, C.cream, 800); const q = Math.min(W, H) * .17; drawQR(W - q - u * 3, H - q - u * 3, q); out('SCAN TO JOIN', W - q / 2 - u * 3, H - q - u * 5, u * 2.6, C.cream, 800); }
-  else { c.fillStyle = '#0e2226d0'; c.fillRect(0, 0, W, H); const land = W > H * 1.1, q = land ? Math.min(H * .62, W * .36) : Math.min(W * .7, H * .4), qx = land ? W * .27 - q / 2 : W / 2 - q / 2, qy = land ? H * .52 - q / 2 : H * .1;
-    drawQR(qx, qy, q); out('SCAN TO JOIN', qx + q / 2, qy - u * 3, u * 5.4, C.amber, 800);
-    const lines = ['1   POINT A PHONE CAMERA AT THE CODE', '2   LEAN THE PHONE UP, WAIST HIGH', '3   TAKE 3 BIG STEPS BACK', '4   MOVE AN ARM OR A LEG. HOLD IT.'], px = land ? Math.min(u * 4.4, W * .024) : Math.min(u * 4, W * .044), lx = land ? W * .5 : W * .06, ly = land ? H * .36 : qy + q + u * 12;
-    c.textAlign = 'left'; lines.forEach((ln, i) => { c.font = f(px, 800); c.fillStyle = i === Math.floor(T / 2.5) % 4 ? C.amber : C.cream; c.fillText(ln, lx, ly + i * px * 2.1); }); c.font = f(px * .8); c.fillStyle = '#f6f0e0aa'; c.fillText('EACH PHONE IS ONE PLAYER.  EVERYONE MENDS THE SAME CREEK.', lx, ly + 4.4 * px * 2.1, land ? W * .46 : W * .88); c.textAlign = 'center'; }
-  if (NET.state === 'fail') out('NO CONNECTION', W / 2, H * .96, u * 4, C.red, 800);
+  const out = (txt, x, y, px, col) => { c.font = f(px); c.lineWidth = px * .22; c.strokeStyle = '#0e2226'; c.strokeText(txt, x, y); c.fillStyle = col; c.fillText(txt, x, y); };
+  const z = Math.min(H * (land ? .27 : .16), (land && alone ? W * .5 : W) / Math.max(N, 1) * .6), dy = wy + z * .05, x0 = land && alone ? W * .5 : 0, span = land && alone ? W * .5 : W;
+  c.fillStyle = '#6b4f33'; for (let x = z * .3; x < W; x += z * 1.1) c.fillRect(x, dy, z * .07, bed - dy); c.fillStyle = '#a47a4d'; c.fillRect(0, dy, W, z * .075); c.fillStyle = '#7a5937'; c.fillRect(0, dy + z * .055, W, z * .02);
+  ps.forEach((p, k) => { const bx = x0 + span * (k + .5) / N - z * .08, ay = dy - z * .44, col = PCOL[p.i % PCOL.length], sc = score(p), keep = [KC.shirt, KC.shirtD];
+    KC.shirt = col; KC.shirtD = col; PHN = 1; const ow = DW; DW = 1.9; actor('march', bx, ay, z, clamp(p.s || 0)); DW = ow; PHN = 0; KC.shirt = keep[0]; KC.shirtD = keep[1];
+    const hy = ay - z * 1.08; out(String(sc), bx + z * .08, hy, z * .5, p.h ? '#7ee081' : col); out(p.name, bx + z * .08, hy - z * .5, Math.min(z * .2, span / N * 1.3 / Math.max(3, p.name.length)), C.cream);
+    if (N > 1 && p === lead && sc > 0) { const cx = bx + z * .08, cy = hy - z * .78; c.fillStyle = C.amber; c.beginPath(); c.moveTo(cx - z * .16, cy); c.lineTo(cx - z * .19, cy - z * .16); c.lineTo(cx - z * .08, cy - z * .08); c.lineTo(cx, cy - z * .2); c.lineTo(cx + z * .08, cy - z * .08); c.lineTo(cx + z * .19, cy - z * .16); c.lineTo(cx + z * .16, cy); c.fill(); }
+    const bw = span / N * .7; c.fillStyle = '#0e2226cc'; c.fillRect(bx + z * .08 - bw / 2, dy + z * .14, bw, z * .09); c.fillStyle = col; c.fillRect(bx + z * .08 - bw / 2, dy + z * .14, bw * clamp(sc / TV.goal), z * .09);
+    if (!p.ok) out('PHONE ON THIGH', bx + z * .08, dy + z * .42, Math.min(z * .16, span / N * .1), C.red);
+    TV.fx.forEach(fx => { if (fx.p === p) { ripples(bx + z * .3, wy, fx.t / 1.4); drops(bx + z * .3, wy, fx.t, 7, .8); } }); });
+  const count = Math.ceil(TV.startAt - T), head = TV.win ? `${TV.win.p.name} WINS` : count > 0 ? (count > 3 ? 'GET READY' : String(count)) : `FIRST TO ${TV.goal}`, hs = Math.min(u * 11, W * 1.4 / Math.max(6, head.length));
+  out(head, land && alone ? W * .75 : W / 2, hs * 1.25, hs, TV.win ? '#7ee081' : count > 0 ? C.amber : C.cream);
+  if (alone) { const q = land ? Math.min(H * .56, W * .36) : Math.min(W * .5, H * .25), qx = land ? W * .25 - q / 2 : W / 2 - q / 2, qy = land ? H * .2 : hs * 1.25 + u * 13; drawQR(qx, qy, q); out('SCAN TO PLAY', qx + q / 2, qy - u * 2.4, Math.min(u * 5, q * .13), C.amber);
+    const lines = ['1  CAST THIS PHONE TO THE TV', '2  EVERYONE SCANS THE CODE', '3  PHONES FLAT ON THIGHS', `4  FIRST TO ${TV.goal} LIFTS WINS`], px = Math.min(u * 3.6, W * .04); c.font = f(px); c.textAlign = 'center'; lines.forEach((ln, i) => { c.lineWidth = px * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); c.fillStyle = C.cream; c.fillText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); }); }
+  else { const q = Math.min(W, H) * .15; drawQR(W - q - u * 2, H - q - u * 2, q); }
+  if (NET.state === 'fail') out('NO CONNECTION', W / 2, H * .985, u * 3.6, C.red);
 }
 
 /* ---------- loop ---------- */
@@ -2662,7 +2685,7 @@ function frame(now) {
   const dt = clamp((now - last) / 1000, 0, .05); last = now; T += dt;
   try {
     if (camOn || SIM) { if (st !== 'load') detect(now); hands(now); }
-    const how3 = st === 'howto' && HW.i === 5, b = st === 'tv' ? 1 - Math.exp(-TV.total / (14 * Math.max(1, tvActive().length))) : how3 ? clamp(HW.t / 4) : st === 'howto' ? 0 : Q.get('health') != null ? +Q.get('health') : baseHealth(), part = st === 'home' || st === 'howto' || st === 'title' ? 0 : clamp((sessDone + (st === 'done' ? 0 : clamp(G.px / reps()))) / sessTotal);
+    const how3 = st === 'howto' && HW.i === 5, b = st === 'tv' ? 1 - Math.exp(-TV.total / (14 * Math.max(1, tvPlayers().length))) : how3 ? clamp(HW.t / 4) : st === 'howto' ? 0 : Q.get('health') != null ? +Q.get('health') : baseHealth(), part = st === 'home' || st === 'howto' || st === 'title' ? 0 : clamp((sessDone + (st === 'done' ? 0 : clamp(G.px / reps()))) / sessTotal);
     HEALTH += (b + (1 - b) * .75 * part - HEALTH) * (1 - Math.exp(-dt * (how3 ? 6 : 1.5))); PUSH = (st === 'play' || st === 'show') && G.lost < 1 ? clamp(G.sd, 0, 1) : 0;
     update(dt); draw(); soundFrame(dt); $('skip').hidden = !(PLACE !== 'prop' && !SENSOR && (st === 'show' || st === 'intro' || st === 'play' || st === 'done'));
   } catch (e) { console.error(e); }      // one bad frame must not stop the session
@@ -2739,6 +2762,8 @@ function selfTest() {   // the invariants, exercised. Open the page with ?selfte
   const pl = PLACE; PLACE = 'leg'; ok('on the leg, each exercise is either read by tilt or led by voice', IDS.every(id => !!TAMP[id] !== isTimed(id) || EX[id].sig === 'timer')); PLACE = pl;
   ok('the nagging is bounded and ends by allowing rest', QUIP.nag.length <= 8 && /rest/i.test(QUIP.nag[QUIP.nag.length - 1]));
   ok('every kind of remark has at least one line', ['go', 'rep', 'rep_creek', 'rep_mine', 'nag', 'drop', 'done', 'end'].every(k => QUIP[k].length > 0) && QUIP.safe.length > 0);
+  ok('names are cleaned and capped', cleanName('  <b>wendell the great</b> ') === 'BWENDELL T' && cleanName('') === '');
+  ok('the room holds no more players than there are colours', (() => { const keep = [TV.pl, TV.order]; TV.pl = {}; TV.order = []; let added = 0; for (let i = 0; i < 20; i++) if (tvAdd('t' + i, 'T')) added++; TV.pl = keep[0]; TV.order = keep[1]; return added === PCOL.length; })());
   ok('the level is one of the two that exist', WORLD === 'creek' || WORLD === 'mine');
   ok('I4 mended-water fraction is a fraction', baseHealth() >= 0 && baseHealth() <= 1);
   const pre = document.createElement('pre'); pre.id = 'selftest'; pre.style.cssText = 'position:fixed;inset:0;margin:0;padding:16px;overflow:auto;background:#0e2226;color:#f6f0e0;font:14px/1.5 ui-monospace,monospace;z-index:9'; pre.textContent = out.join('\n') + '\n\n' + (out.some(l => l.startsWith('FAIL')) ? 'SOME CHECKS FAILED' : 'ALL ' + out.length + ' CHECKS PASSED'); document.body.appendChild(pre);
@@ -2748,7 +2773,7 @@ if (Q.has('selftest')) selfTest();
 if (Q.get('g') && EX[Q.get('g')]) begin([Q.get('g')]);
 else if (!Q.has('notitle')) showTitle();
 $('big').onclick = tvStart;
-if (Q.get('join')) { $('go').textContent = 'JOIN'; $('go').onclick = sensorStart; $('big').parentNode.style.display = 'none'; }   // a phone that scanned the code: one button
+if (Q.get('join')) { $('nm').hidden = false; $('go').textContent = 'JOIN'; $('go').onclick = sensorStart; $('big').parentNode.style.display = 'none'; }   // a phone that scanned the code: one button
 window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, get world() { return WORLD; }, diag: DIAG, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
 if (SIM) { const real = say; window.__say = t => { if (__riffle.said.length >= 400) __riffle.said.shift(); __riffle.said.push(t); }; }
 </script>
