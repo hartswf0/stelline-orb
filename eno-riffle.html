@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0c1f24">
+<title>Slow Riffle</title>
+<style>
+html,body{margin:0;height:100%;background:#0c1f24;color:#efe9d8;overflow:hidden;font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:#0c1f24;text-align:center}
+#start[hidden]{display:none}
+h1{margin:0;font-size:clamp(28px,8vmin,46px);font-weight:300;letter-spacing:.32em;text-indent:.32em}
+#start svg{width:min(60vw,240px);height:auto}
+#start p{margin:0;font-size:clamp(17px,4.6vmin,22px);line-height:1.5;font-weight:300}
+#start p b{font-weight:600;color:#f2c879}
+#go{margin-top:8px;border:1px solid #efe9d8aa;border-radius:40px;background:transparent;color:#efe9d8;font:300 20px/1 inherit;font-family:inherit;letter-spacing:.3em;text-indent:.3em;padding:18px 40px;cursor:pointer}
+#go:active{background:#efe9d822}
+#hint{position:fixed;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));text-align:center;font-size:13px;letter-spacing:.14em;color:#efe9d877;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="start">
+  <h1>SLOW RIFFLE</h1>
+  <svg viewBox="0 0 240 130" fill="none" stroke="#efe9d8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-label="A phone lying flat on a thigh">
+    <circle cx="52" cy="22" r="13" fill="#efe9d8"/><path d="M52 40v52M52 92h96v32M52 92v32M30 124h170"/><path d="M52 56l42 18 22 8"/>
+    <rect x="88" y="74" width="56" height="12" rx="4" fill="#0c1f24" stroke="#f2c879"/>
+  </svg>
+  <p>Lay the phone flat on your thigh.</p>
+  <p>Lift <b>slowly</b>. Hold. Lower <b>slowly</b>.</p>
+  <p>Rest longer than you move.</p>
+  <button id="go">BEGIN</button>
+</div>
+<div id="hint"></div>
+
+<script type="module">
+/* SLOW RIFFLE — an Eno-style reframing of Riffle (generative systems, after the manner of Music for Airports).
+
+   REFRAMED PROBLEM   The phone does not count or command. It listens to one slow oscillator, a leg, and lets that
+                      oscillator open and close a set of loops that are already running.
+   CONSTRAINT RULE    Only slowness is heard. A fast movement makes no sound and opens nothing.
+   SYSTEM             Seven loops of unequal length (17.8 s to 43.9 s) each hold one note. They always turn; a loop
+                      only sounds when the water LEVEL is high enough to reach it. Level rises with slow travel of
+                      the thigh and with each slow lift that is held; it falls by half every 45 s of doing nothing.
+                      Which neighbouring note a loop plays is decided by the accelerometer's own jitter. The mode
+                      drifts every few minutes. The instrument's range is learned from the player, never prescribed.
+   LISTENING          The piece is in the rests. After a long stillness the creek gives its quietest, best event.
+   OBLIQUE STRATEGY   The rest is the exercise.
+
+   INVARIANTS
+     E1  Level stays within 0..1.
+     E2  A hold is recognised once per lift, and only if the lift into it was slow (>= MIN_LIFT_S, never fast).
+     E3  With level 0 no loop sounds: doing nothing eventually produces silence.
+     E4  Fast movement adds no level, no hold and no sound.
+     E5  Everything that accumulates has a ceiling: rings, lights, sounding notes, stones drawn, days logged.
+     E6  No audio, no motion sensor or no storage each degrade to a named fallback; none stops the piece.
+   LOOPS  One frame loop for the life of the page. The seven voice loops are counters stepped by it, not timers.
+   FLAGS  ?sim (a synthetic leg), ?selftest (run the checks). */
+'use strict';
+const CFG = Object.freeze({
+  MIN_RANGE_DEG: 10,        // the smallest lift treated as a full one
+  STILL_DEG_S: 1.5,         // slower than this is stillness
+  FAST_DEG_S: 38,           // faster than this is not heard
+  HOLD_TOP: .7, REST_BOTTOM: .3,
+  HOLD_S: 1.2, MIN_LIFT_S: 1.0,
+  TRAVEL_GAIN: .06,         // level gained per full range travelled slowly
+  HOLD_GAIN: .1,
+  LEVEL_HALF_LIFE_S: 45,
+  STILL_GIFT_S: 12,
+  MODE_DRIFT_S: 170,
+  MAX_RINGS: 40, MAX_LIGHTS: 30, MAX_NOTES: 12, MAX_STONES_DRAWN: 48, LOG_DAYS: 120,
+});
+const VOICES = Object.freeze([[17.8, 0, 0], [20.1, 2, 0], [23.5, 4, 0], [27.3, 1, 0], [31.8, 3, 0], [37.1, 5, 0], [43.9, 2, 12]].map(([period, degree, lift]) => Object.freeze({ period, degree, lift })));
+const MODES = Object.freeze([[53, 56, 58, 60, 63, 65], [53, 55, 58, 60, 62, 65], [51, 55, 58, 60, 63, 67]]);
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const midiHz = m => 440 * Math.pow(2, (m - 69) / 12);
+
+/* ---------- the model: pure, stepped by time, returns what happened ---------- */
+function newModel() {
+  return { t: 0, ang: 0, vel: 0, range: CFG.MIN_RANGE_DEG, x: 0, level: 0, liftT: 0, spoiled: false, holdT: 0, held: false, stillT: 0, stones: 0, mode: 0, modeT: 0, skitter: 0, phases: VOICES.map((v, i) => (i * .37) % 1) };
+}
+function speedClass(vel) { const a = Math.abs(vel); return a < CFG.STILL_DEG_S ? 'still' : a > CFG.FAST_DEG_S ? 'fast' : 'slow'; }
+function stepMotion(m, rawAng, dt) {          // smooth the angle, learn the range, place the leg between rest (0) and top (1)
+  const prev = m.ang; m.ang += (rawAng - m.ang) * (1 - Math.exp(-dt / .35)); m.vel = dt > 0 ? (m.ang - prev) / dt : 0;
+  m.range = Math.max(CFG.MIN_RANGE_DEG, m.range * (1 - dt / 600), m.ang); m.x = clamp(m.ang / (m.range * .85));
+}
+function stepLevel(m, dt) {                   // E1, E4: slow travel raises the water; nothing else does; it always drains
+  const k = speedClass(m.vel);
+  if (k === 'slow') m.level += Math.abs(m.vel) * dt / m.range * CFG.TRAVEL_GAIN;
+  if (k === 'fast') { m.skitter = 1; m.spoiled = true; }
+  m.skitter = Math.max(0, m.skitter - dt * 1.5);
+  m.level = clamp(m.level * Math.exp(-dt * Math.LN2 / CFG.LEVEL_HALF_LIFE_S));
+}
+function stepHold(m, dt) {                    // E2. Returns true on the frame a slow lift becomes a hold.
+  if (m.x < CFG.REST_BOTTOM) { m.held = false; if (speedClass(m.vel) === 'still') { m.liftT = 0; m.spoiled = false; } }
+  if (m.vel > CFG.STILL_DEG_S && speedClass(m.vel) === 'slow') m.liftT += dt;
+  m.holdT = m.x > CFG.HOLD_TOP && Math.abs(m.vel) < CFG.STILL_DEG_S * 2 ? m.holdT + dt : 0;
+  if (m.held || m.spoiled || m.holdT < CFG.HOLD_S || m.liftT < CFG.MIN_LIFT_S) return false;
+  m.held = true; m.stones++; m.level = clamp(m.level + CFG.HOLD_GAIN); return true;
+}
+function stepStillness(m, dt) {               // the rest is the exercise: long stillness, with some water, is answered
+  m.stillT = speedClass(m.vel) === 'still' ? m.stillT + dt : 0;
+  if (m.stillT < CFG.STILL_GIFT_S || m.level < .08) return false;
+  m.stillT = 0; return true;
+}
+function stepVoices(m, dt) {                  // E3. Loops always turn; only those the water reaches are returned.
+  const open = Math.floor(m.level * 7.999), due = [];
+  for (let i = 0; i < VOICES.length; i++) { m.phases[i] += dt / VOICES[i].period; if (m.phases[i] >= 1) { m.phases[i] -= 1; if (i < open) due.push(i); } }
+  return due;
+}
+function step(m, rawAng, dt) {                // one tick of the whole system
+  m.t += dt; stepMotion(m, rawAng, dt); stepLevel(m, dt);
+  m.modeT += dt; if (m.modeT >= CFG.MODE_DRIFT_S) { m.modeT = 0; m.mode = (m.mode + 1) % MODES.length; }
+  return { held: stepHold(m, dt), gift: stepStillness(m, dt), voices: stepVoices(m, dt) };
+}
+function voiceMidi(m, i, r) {                 // r in 0..1 comes from the sensor's jitter: stay, or lean to a neighbour
+  const v = VOICES[i], set = MODES[m.mode], d = clamp(v.degree + (r < .2 ? -1 : r > .8 ? 1 : 0), 0, set.length - 1);
+  return set[d] + v.lift + (m.x > .5 ? 12 : 0);
+}
+
+/* ---------- the sensor: thigh tilt in degrees from where it rests ---------- */
+const sensor = { g: null, base: null, jit: 0, last: -9, ok: false, pointer: null };
+function onMotion(ev) {
+  const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return;
+  const n = Math.hypot(a.x, a.y, a.z) || 1, v = [a.x / n, a.y / n, a.z / n];
+  if (sensor.g) sensor.jit = Math.abs(v[0] - sensor.g[0]) + Math.abs(v[1] - sensor.g[1]) + Math.abs(v[2] - sensor.g[2]);
+  sensor.g = sensor.g ? sensor.g.map((q, i) => q + (v[i] - q) * .2) : v; sensor.last = performance.now(); sensor.ok = true;
+}
+async function startMotion() {                // E6: returns false when the phone will not share its motion
+  try { if (typeof DeviceMotionEvent !== 'undefined' && DeviceMotionEvent.requestPermission) { if (await DeviceMotionEvent.requestPermission() !== 'granted') return false; } }
+  catch (e) { note('motion', e); return false; }
+  addEventListener('devicemotion', onMotion); return true;
+}
+function tiltDegrees(dt) {
+  if (sensor.pointer != null) return sensor.pointer;                                         // fallback: a finger or mouse stands in for the leg
+  const g = sensor.g; if (!g) return 0;
+  const b = sensor.base || (sensor.base = g.slice()), ang = Math.acos(clamp(g[0] * b[0] + g[1] * b[1] + g[2] * b[2], -1, 1)) * 180 / Math.PI;
+  const k = 1 - Math.exp(-dt * (ang < 3 ? 2 : .03)); let n = 0; for (let i = 0; i < 3; i++) { b[i] += (g[i] - b[i]) * k; n += b[i] * b[i]; } n = Math.sqrt(n) || 1; for (let i = 0; i < 3; i++) b[i] /= n;
+  return ang;
+}
+function simDegrees(t) { const c = t % 15; return c < 5 ? 0 : c < 7.5 ? 16 * (c - 5) / 2.5 : c < 11 ? 16 : c < 13.5 ? 16 * (1 - (c - 11) / 2.5) : 0; }
+const jitterRandom = t => sensor.ok ? (sensor.jit * 9973 + t * 7.13) % 1 : Math.random();     // what the sensor is already doing decides the notes
+
+/* ---------- failures are survived and written down ---------- */
+const DIAG = [];
+function note(where, e) { if (DIAG.length >= 24) DIAG.shift(); DIAG.push(where + ': ' + ((e && e.message) || e)); }
+
+/* ---------- sound: single soft notes with long tails, and water. No drone. ---------- */
+const audio = { ctx: null, out: null, water: null, sounding: 0 };
+function initAudio() {                        // E6: on failure the piece runs silent
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext, ctx = new AC(), out = ctx.createDynamicsCompressor(), echo = ctx.createDelay(1), fb = ctx.createGain(), damp = ctx.createBiquadFilter();
+    echo.delayTime.value = .62; fb.gain.value = .34; damp.type = 'lowpass'; damp.frequency.value = 1900;
+    out.connect(ctx.destination); out.connect(echo); echo.connect(damp); damp.connect(fb); fb.connect(echo); fb.connect(ctx.destination);
+    const n = ctx.sampleRate * 2, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), water = ctx.createGain(); src.buffer = buf; src.loop = true; lp.type = 'bandpass'; lp.frequency.value = 900; lp.Q.value = .5; water.gain.value = 0;
+    src.connect(lp); lp.connect(water); water.connect(ctx.destination); src.start();
+    audio.ctx = ctx; audio.out = out; audio.water = water; return true;
+  } catch (e) { note('audio', e); return false; }
+}
+function playNote(hz, loud, tail) {           // E5: returns false, and plays nothing, at the ceiling
+  const ctx = audio.ctx; if (!ctx || audio.sounding >= CFG.MAX_NOTES) return false;
+  const t = ctx.currentTime, g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + .12); g.gain.exponentialRampToValueAtTime(.0004, t + tail); g.connect(audio.out);
+  [[1, 1], [2, .18], [1.003, .5]].forEach(([mul, amt]) => { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = 'sine'; o.frequency.value = hz * mul; a.gain.value = amt; o.connect(a); a.connect(g); o.start(t); o.stop(t + tail + .1); });
+  audio.sounding++; setTimeout(() => { audio.sounding = Math.max(0, audio.sounding - 1); }, (tail + .2) * 1000); return true;
+}
+function setWater(level) { if (audio.ctx) audio.water.gain.setTargetAtTime(.006 + level * .03, audio.ctx.currentTime, .8); }
+
+/* ---------- what is seen: water from above, rings, lights, stones, and a moon the leg raises ---------- */
+const cv = document.getElementById('cv'), c = cv.getContext('2d'), view = { W: 1, H: 1, u: 1, rings: [], lights: [] };
+function fit() { const d = Math.min(devicePixelRatio || 1, 2); view.W = innerWidth; view.H = innerHeight; view.u = Math.min(view.W, view.H) / 100; cv.width = view.W * d; cv.height = view.H * d; c.setTransform(d, 0, 0, d, 0, 0); }
+function pushCapped(list, item, max) { if (list.length >= max) list.shift(); list.push(item); }   // E5
+const addRing = (x, y, size) => pushCapped(view.rings, { x, y, size, t: 0 }, CFG.MAX_RINGS);
+function addLights(n) { for (let i = 0; i < n; i++) pushCapped(view.lights, { x: Math.random(), y: .55 + Math.random() * .35, t: -i * .25, ph: Math.random() * 6 }, CFG.MAX_LIGHTS); }
+function ageView(dt) { view.rings.forEach(r => r.t += dt); view.rings = view.rings.filter(r => r.t < 9); view.lights.forEach(l => l.t += dt); view.lights = view.lights.filter(l => l.t < 14); }
+function shade(a, b, t) { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], clamp(t)))).join(',')})`; }
+function drawWater(m) {
+  const { W, H } = view, g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, shade('#1d1b14', '#0b2733', m.level)); g.addColorStop(1, shade('#3a3320', '#12505a', m.level)); c.fillStyle = g; c.fillRect(0, 0, W, H);
+}
+function drawMoon(m) {                        // the body in the picture: the leg raises it, and the water holds its reflection
+  const { W, H, u } = view, y = lerp(H * .46, H * .12, m.x), r = u * 7; c.fillStyle = shade('#6d6650', '#f3ecd2', .3 + m.level * .7); c.beginPath(); c.arc(W / 2, y, r, 0, Math.PI * 2); c.fill();
+  c.globalAlpha = .18 + m.level * .2; for (let i = 0; i < 6; i++) { const yy = H * .56 + i * u * 3.2 + (H * .46 - y) * .25; c.fillRect(W / 2 - r * (1 - i * .12) + Math.sin(m.t * .8 + i) * u, yy, r * 2 * (1 - i * .12), u * .9); } c.globalAlpha = 1;
+  c.fillStyle = '#00000030'; c.fillRect(0, H * .5, W, 1);
+}
+function drawRings() { const { u } = view; c.strokeStyle = '#efe9d8'; view.rings.forEach(r => { const k = r.t / 9; c.globalAlpha = (1 - k) * .5; c.lineWidth = u * .35; c.beginPath(); c.ellipse(r.x * view.W, r.y * view.H, u * r.size * (2 + k * 30), u * r.size * (.7 + k * 10), 0, 0, Math.PI * 2); c.stroke(); }); c.globalAlpha = 1; }
+function drawLights(m) { const { W, H, u } = view; c.fillStyle = '#f2c879'; view.lights.forEach(l => { if (l.t < 0) return; const k = l.t / 14; c.globalAlpha = Math.sin(k * Math.PI) * (.5 + .5 * Math.sin(m.t * 3 + l.ph)); c.beginPath(); c.arc(l.x * W + Math.sin(m.t * .5 + l.ph) * u * 4, (l.y - k * .45) * H, u * .7, 0, Math.PI * 2); c.fill(); }); c.globalAlpha = 1; }
+function drawStones(m) { const { W, H, u } = view, n = Math.min(m.stones, CFG.MAX_STONES_DRAWN); c.fillStyle = '#efe9d8'; for (let i = 0; i < n; i++) { c.globalAlpha = .35 + .5 * ((i * 37) % 10) / 10; c.beginPath(); c.ellipse(W * (.06 + .88 * ((i * .618) % 1)), H * (.9 + .06 * ((i * .377) % 1)), u * 1.5, u * 1, 0, 0, Math.PI * 2); c.fill(); } c.globalAlpha = 1; }
+function drawSkitter(m) { if (m.skitter <= 0) return; const { W, H, u } = view; c.strokeStyle = '#efe9d8'; c.globalAlpha = m.skitter * .35; c.lineWidth = 1; for (let i = 0; i < 24; i++) { const x = Math.random() * W, y = H * (.52 + Math.random() * .4); c.beginPath(); c.moveTo(x, y); c.lineTo(x + (Math.random() - .5) * u * 6, y + (Math.random() - .5) * u); c.stroke(); } c.globalAlpha = 1; }
+function draw(m) { drawWater(m); drawMoon(m); drawRings(); drawStones(m); drawLights(m); drawSkitter(m); }
+
+/* ---------- joining the model to sound and picture ---------- */
+function answer(m, ev) {
+  ev.voices.forEach(i => { if (playNote(midiHz(voiceMidi(m, i, jitterRandom(m.t + i))), .1 + m.level * .06, 5 + i * .5)) addRing(.12 + .76 * ((i * .37 + .11) % 1), .58 + .3 * ((i * .53) % 1), 1); });
+  if (ev.held) { playNote(midiHz(MODES[m.mode][0] - 12), .2, 9); addRing(.5, .62, 2.4); logHold(); }
+  if (ev.gift) { const set = MODES[m.mode]; playNote(midiHz(set[2] + 24), .05, 7); setTimeout(() => playNote(midiHz(set[4] + 24), .04, 8), 900); addLights(9); }
+}
+function logHold() {                          // E5, E6: one number a day, last LOG_DAYS days; storage may be unavailable
+  try { const d = new Date(), key = d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(), L = JSON.parse(localStorage.getItem('riffle.log') || '{}'); (L[key] ||= {}).slow = (L[key].slow || 0) + 1;
+    const days = Object.keys(L); days.slice(0, Math.max(0, days.length - CFG.LOG_DAYS)).forEach(k => delete L[k]); localStorage.setItem('riffle.log', JSON.stringify(L)); } catch (e) { note('storage', e); }
+}
+const Q = new URLSearchParams(location.search), SIM = Q.has('sim'), model = newModel();
+let running = false, last = performance.now();
+function frame(now) {
+  const dt = clamp((now - last) / 1000, 0, .05); last = now;
+  try { if (running) { answer(model, step(model, SIM ? simDegrees(model.t) : tiltDegrees(dt), dt)); setWater(model.level); ageView(dt); } draw(model); } catch (e) { note('frame', e); }
+  requestAnimationFrame(frame);
+}
+async function begin() {
+  document.getElementById('start').hidden = true; initAudio();
+  const motion = SIM || await startMotion(); running = true;
+  setTimeout(() => { if (!SIM && !sensor.ok) { sensor.pointer = 0; document.getElementById('hint').textContent = 'NO MOTION SENSOR · DRAG UP AND DOWN, SLOWLY'; if (!motion) note('motion', 'not shared'); } }, 2000);   // E6
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) { note('wake', e); }
+}
+function onPointer(ev) { if (sensor.pointer != null && ev.buttons) sensor.pointer = clamp(1 - ev.clientY / view.H) * 22; }
+
+/* ---------- the invariants, exercised: open with ?selftest ---------- */
+function selfTest() {
+  const out = [], ok = (name, cond) => out.push((cond ? 'PASS  ' : 'FAIL  ') + name);
+  const run = (m, fn, secs) => { let held = 0, voiced = 0, t0 = m.t; for (let i = 0; i < secs * 50; i++) { const ev = step(m, fn(m.t - t0), .02); held += ev.held ? 1 : 0; voiced += ev.voices.length; } return { held, voiced }; };
+  let m = newModel(), r = run(m, () => 0, 120); ok('E3 doing nothing is silent', r.voiced === 0 && r.held === 0 && m.level === 0);
+  m = newModel(); r = run(m, t => Math.min(16, t * 6), 6); ok('E2 a slow lift that is held is recognised once', r.held === 1);
+  r = run(m, () => 16, 20); ok('E2 holding longer adds nothing', r.held === 0);
+  r = run(m, t => Math.max(0, 16 - t * 6), 6); r = run(m, t => Math.min(16, t * 6), 6); ok('E2 a second slow lift is a second hold', r.held === 1 && m.stones === 2);
+  m = newModel(); r = run(m, t => (t < .1 ? 0 : 16), 8); ok('E4 a fast lift is not a hold', r.held === 0 && m.stones === 0);
+  m = newModel(); for (let k = 0; k < 40; k++) { run(m, t => Math.min(16, t * 6), 4); run(m, t => Math.max(0, 16 - t * 6), 4); } ok('E1 level never leaves 0..1', m.level >= 0 && m.level <= 1 && m.level > .3);
+  r = run(m, () => 0, 30); ok('voices sound while there is water', r.voiced > 0);
+  r = run(m, () => 0, 1200); ok('E3 the water drains to silence', m.level < .13 && run(m, () => 0, 120).voiced === 0);
+  const list = []; for (let i = 0; i < 500; i++) pushCapped(list, i, CFG.MAX_RINGS); ok('E5 rings stay under their ceiling', list.length === CFG.MAX_RINGS);
+  ok('every voice maps to a note in every mode', VOICES.every((v, i) => MODES.every((set, k) => { const mm = newModel(); mm.mode = k; return [0, .5, .99].every(q => voiceMidi(mm, i, q) > 30 && voiceMidi(mm, i, q) < 100); })));
+  ok('the loops are of unequal length', new Set(VOICES.map(v => v.period)).size === VOICES.length);
+  const pre = document.createElement('pre'); pre.style.cssText = 'position:fixed;inset:0;margin:0;padding:16px;overflow:auto;background:#0c1f24;color:#efe9d8;font:14px/1.5 ui-monospace,monospace;z-index:9';
+  pre.textContent = out.join('\n') + '\n\n' + (out.some(l => l.startsWith('FAIL')) ? 'SOME CHECKS FAILED' : 'ALL ' + out.length + ' CHECKS PASSED'); document.body.appendChild(pre); window.__selftest = out;
+}
+
+addEventListener('resize', fit); addEventListener('pointermove', onPointer); addEventListener('pointerdown', onPointer);
+document.getElementById('go').onclick = begin;
+fit(); requestAnimationFrame(frame);
+if (Q.has('selftest')) selfTest();
+window.__slow = { model, view, audio, DIAG, sensor };
+</script>
+</body>
+</html>
