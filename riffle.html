@@ -1404,6 +1404,28 @@ module.exports = QRCode;
    follows the body, and hands-free commands (thumbs-up / open hand near the phone, one arm / both arms from afar).
    If the camera or model is unavailable the session still runs, paced by the tone.
    ?sim=1 plays a synthetic body through the same detection code (no camera).  ?on=all enables everything. */
+/* THEORY OF THE PROGRAM (the code below is expected to stay traceable to this)
+   Activity described: one person repeating a prescribed movement a prescribed number of times, with a rest between.
+   Entities: exercise (EX), prescription (S.ex: on, reps, size), placement (PLACE: leg | prop | help), sensor reading
+     (thigh tilt, or pose landmarks), movement signal s (0 at rest, 1 at the prescribed size), rep machine (G.rs, G.hold),
+     session (queue, CRE), creek health (HEALTH 0..1), record (riffle.log, riffle.eco in localStorage).
+   Invariants:
+     I1  A rep is counted exactly once per excursion: s >= 1 held for the exercise's hold time, then s must fall
+         below REP_RETURN before another can count. Going further, faster or longer never counts more (repStep).
+     I2  G.n never exceeds the prescribed reps for the exercise (rep).
+     I3  Nothing is playable unless switched on in the exercise sheet, except free movement.
+     I4  HEALTH stays within 0..1 and only the record raises its resting value.
+     I5  Every collection that grows during play has a named ceiling: CRE and TV.cre (CRE_MAX), players (PCOL.length),
+         G.fx (expires after 1.4 s), DIAG (DIAG_MAX), the daily log (LOG_DAYS), the speech queue (SAY_MAX).
+     I6  Losing the sensor pauses counting; it never ends or penalises a set. A long rest ends a set and keeps its reps.
+     I7  A failed camera, model, motion permission, sample, song or relay degrades to a named fallback; none stops a session.
+   Loops: the frame loop runs for the life of the page (requestAnimationFrame; the browser pauses it when hidden).
+     The relay poll re-arms itself only while NET.on and stops after NET_ERR_MAX consecutive failures.
+     The far-body search steps through the fixed SCAN table, one tile every third missed frame.
+   Configuration read from the address, all for testing: sim, show, selftest, notitle, g, on, reps, place, health, zoom, join (join is also the phone's invitation). */
+const REP_RETURN = .4, REP_KEEP = .8, CRE_MAX = 48, DIAG_MAX = 24, LOG_DAYS = 120, SAY_MAX = 2, NET_ERR_MAX = 40;
+const DIAG = [];
+function note(where, e) { if (DIAG.length >= DIAG_MAX) DIAG.shift(); DIAG.push(where + ': ' + ((e && e.message) || e)); }   // failures that are survived are still written down
 const $ = id => document.getElementById(id), Q = new URLSearchParams(location.search), SIM = Q.has('sim');
 const cv = $('cv'), vid = $('vid'), home = $('home'), xBtn = $('x'), song = $('song');
 const TAU = Math.PI * 2, clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), lerp = (a, b, t) => a + (b - a) * t;
@@ -1462,9 +1484,10 @@ const BUG_SRC = ["data:image/webp;base64,UklGRsyCAABXRUJQVlA4WAoAAAAQAAAALwYARAA
 const BUGS = BUG_SRC.map(s => { const i = new Image(); i.onload = () => { if (st === 'home') paintHome(); }; i.src = s; return i; });
 
 /* ---------- settings + progress (kept on this phone) ---------- */
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { note('sync', e); } } };
 const S = Object.assign({ snd: true, voice: true, music: true, track: 0, env: 'chair', ex: {} }, store.get('riffle.v2', {}));
-IDS.forEach(id => S.ex[id] = Object.assign({ on: false, reps: 8, size: 1 }, S.ex[id]));
+const EX_DEFAULT = Object.freeze({ on: false, reps: 8, size: 1 });   // I3: off until the sheet says otherwise
+IDS.forEach(id => S.ex[id] = Object.assign({}, EX_DEFAULT, S.ex[id]));
 S.ex.free = { on: false, reps: 10, size: 1 };
 if (Q.get('on') === 'all') IDS.forEach(id => S.ex[id].on = true);
 if (Q.get('reps')) IDS.forEach(id => S.ex[id].reps = +Q.get('reps'));
@@ -1472,7 +1495,7 @@ if (Q.get('g') && EX[Q.get('g')]) S.ex[Q.get('g')].on = true;
 const save = () => { if (!Q.get('on') && !Q.get('reps')) store.set('riffle.v2', S); };
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
 let ECO = store.get('riffle.eco', {});
-function logReps(id, n, whole) { const L = store.get('riffle.log', {}); (L[today()] ||= {})[id] = (L[today()][id] || 0) + n; store.set('riffle.log', L); if (whole) { ECO[id] = (ECO[id] || 0) + 1; store.set('riffle.eco', ECO); } }
+function logReps(id, n, whole) { const L = store.get('riffle.log', {}); (L[today()] ||= {})[id] = (L[today()][id] || 0) + n; const days = Object.keys(L); days.slice(0, Math.max(0, days.length - LOG_DAYS)).forEach(k => delete L[k]); store.set('riffle.log', L); if (whole) { ECO[id] = (ECO[id] || 0) + 1; store.set('riffle.eco', ECO); } }
 
 /* ---------- canvas ---------- */
 let c = cv.getContext('2d'); // the home tiles borrow the same drawing code by swapping this
@@ -1511,7 +1534,7 @@ function loadSamples() {
   ['stream', 'splash', 'bubbles', 'bark'].forEach(async n => {
     try { const r = await fetch(AUDIO + 'sfx/' + n + '.mp3'); if (!r.ok) return; const raw = await r.arrayBuffer(), b = await new Promise((ok, no) => AC.decodeAudioData(raw, ok, no));
       if (n === 'stream' || n === 'birds' || n === 'hum') { const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = seamless(b); src.loop = true; g.gain.value = 0; src.connect(g).connect(out); src.start(); LOOPS[n] = g; } else SMP[n] = b;
-    } catch (e) {}
+    } catch (e) { note('sync', e); }
   });
 }
 function smp(n, vol = 1, rate = 1) { if (!AC || !S.snd || !SMP[n]) return false; const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = SMP[n]; src.playbackRate.value = rate; g.gain.value = vol; src.connect(g).connect(out); src.start(); return true; }
@@ -1548,18 +1571,20 @@ const SFX = {
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .9, 'triangle', .2, 0, i * .13)),
 };
 Object.assign(SFX, { plink: () => tone(392, .2, 'sine', .18, .7), ready: () => { plip(700); setTimeout(() => plip(940), 130); }, lost: () => tone(300, .25, 'sine', .16, .7), win: () => { SFX.splash(); smp('bubbles', .7); } });   // drops and splashes, nothing that rings
+let sayN = 0;
 function say(txt, urgent) {
   if (window.__say) window.__say(txt);
   if (!S.voice || !txt || !('speechSynthesis' in window)) return;
-  try { if (urgent) speechSynthesis.cancel(); const m = new SpeechSynthesisUtterance(txt); m.rate = .92; m.volume = 1; m.onstart = () => { song.volume = .05; }; m.onend = m.onerror = () => { song.volume = .2; }; speechSynthesis.speak(m); } catch (e) {}
+  try { if (urgent) { speechSynthesis.cancel(); sayN = 0; } else if (sayN >= SAY_MAX) return;   // a backlog of old instructions is worse than a dropped one
+    const m = new SpeechSynthesisUtterance(txt); m.rate = .92; m.volume = 1; m.onstart = () => { song.volume = .05; }; m.onend = m.onerror = () => { sayN = Math.max(0, sayN - 1); song.volume = .2; }; sayN++; speechSynthesis.speak(m); } catch (e) { note('sync', e); }
 }
-let wl = null; async function wake() { try { if (!wl || wl.released) wl = await navigator.wakeLock?.request('screen'); } catch (e) {} }
+let wl = null; async function wake() { try { if (!wl || wl.released) wl = await navigator.wakeLock?.request('screen'); } catch (e) { note('sync', e); } }
 function loadTrack(ogg) { const i = S.track % TRACKS.length; song.src = ogg ? SONG_BASE + encodeURIComponent('Deep Sea Voyage - ' + TRACKS[i] + ' - Treblo.ogg') : AUDIO + 'music/' + String(i + 1).padStart(2, '0') + '.mp3'; }
 let songErr = 0;
-function music(on) { if (!on || !S.music) { song.pause(); return; } if (!song.src) loadTrack(); song.volume = .2; song.play().catch(() => {}); }
-const nextTrack = () => { S.track = (S.track + 1) % TRACKS.length; save(); loadTrack(); if (S.music) song.play().catch(() => {}); };
+function music(on) { if (!on || !S.music) { song.pause(); return; } if (!song.src) loadTrack(); song.volume = .2; song.play().catch(e => note('async', e)); }
+const nextTrack = () => { S.track = (S.track + 1) % TRACKS.length; save(); loadTrack(); if (S.music) song.play().catch(e => note('async', e)); };
 song.addEventListener('ended', nextTrack);
-song.addEventListener('error', () => { if (/\.mp3$/.test(song.src)) { loadTrack(true); if (S.music) song.play().catch(() => {}); } else if (++songErr < 3) nextTrack(); });
+song.addEventListener('error', () => { if (/\.mp3$/.test(song.src)) { loadTrack(true); if (S.music) song.play().catch(e => note('async', e)); } else if (++songErr < 3) nextTrack(); });
 
 /* ---------- where the phone is ----------
    Holding the phone and being seen by it pull against each other, so the player says which one they are doing:
@@ -1588,7 +1613,7 @@ function tiltSignal(dt) {   // angle between where gravity points on the phone n
   for (let i = 0; i < 3; i++) b[i] += (g[i] - b[i]) * k; const n = Math.hypot(b[0], b[1], b[2]) || 1; for (let i = 0; i < 3; i++) b[i] /= n;
   TILT.ang = ang; return { s: ang / amp, side: 0 };
 }
-function stopCam() { try { vid.srcObject && vid.srcObject.getTracks().forEach(t => t.stop()); } catch (e) {} vid.srcObject = null; camOn = false; lm = null; roi = null; camFace = ''; }
+function stopCam() { try { vid.srcObject && vid.srcObject.getTracks().forEach(t => t.stop()); } catch (e) { note('sync', e); } vid.srcObject = null; camOn = false; lm = null; roi = null; camFace = ''; }
 let camFace = '';
 
 /* ---------- pose ---------- */
@@ -1783,7 +1808,7 @@ const reps = () => S.ex[G.id].reps;
 function newGame(id) { G = { id, n: 0, px: 0, s: 0, sd: 0, hold: 0, rs: 'ready', seen: 0, lost: 0, idle: 0, cue: 0, nag: 0, tr: [{}, {}], busy: false, a: 0, ph: 0, fired: false, fireAt: -99, fx: [], bub: [], got: {}, swarm: [], end: 0, side: 0, nymph: true, fishUp: 0, scr: 0 }; }
 let wasFree = false;
 function showTitle() { st = 'title'; titleAt = T; newGame('kick'); home.hidden = true; xBtn.hidden = true; $('title').hidden = false; }
-function begin(ids) { if (!ids.length) return; CRE = []; wasFree = ids[0] === 'free'; $('title').hidden = true; queue = ids.slice(); sessTotal = ids.length; sessDone = 0; next(); }
+function begin(ids) { if (!ids.length) return; CRE = []; creN = 0; wasFree = ids[0] === 'free'; $('title').hidden = true; queue = ids.slice(); sessTotal = ids.length; sessDone = 0; next(); }
 async function next(keepVoice) {
   const id = queue.shift();
   if (!id) { if (sessDone) say('Session done. Look: the water is clearer.' + (PLACE === 'prop' && camOn ? ' Raise one arm to go again.' : '')); return goHome(); }
@@ -1802,16 +1827,25 @@ async function next(keepVoice) {
   if (EX[id].sig !== 'free' && !SENSOR && (!SIM || Q.has('show'))) { st = 'show'; G.showT = 0; G.shown = true; } else st = 'intro';
 }
 function goHome() { if (wasFree) { wasFree = false; return showTitle(); } st = 'home'; newGame('kick'); $('title').hidden = true; home.hidden = false; xBtn.hidden = true; ambient(true); paintHome(); }
-function rep() { if (!SENSOR && G.n < 2 && !isTimed(G.id)) setTimeout(() => say(sentence((VERB[G.id] || VERB.free)[2]) + '.'), 500);
+function rep() {
+  if (!SENSOR && G.n >= reps()) return;   // I2
+  if (!SENSOR && G.n < 2 && !isTimed(G.id)) setTimeout(() => say(sentence((VERB[G.id] || VERB.free)[2]) + '.'), 500);
   if (SENSOR) { G.n++; G.cue = 0; SFX.plink((G.n - 1) % 10); return; }   // the big screen keeps score and does the talking
   G.n++; G.cue = 0; SFX.plink(G.n - 1); say(String(G.n), true); if (G.n >= reps()) G.end = T + 1.6; }
 function finish() { const whole = G.n >= reps(); logReps(G.id, G.n, whole); sessDone++; st = 'done'; G.doneAt = T; if (whole) { SFX.win(); say('Done. ' + VO[G.id][3], true); } else say(G.n ? 'Saved. Rest now.' : 'Resting.', true); }
-xBtn.onclick = () => { if (SENSOR) { netLeave(); location.href = location.pathname; return; } if (st === 'tv') { netLeave(); try { speechSynthesis.cancel(); } catch (e) {} return showTitle(); } if (st === 'howto') { S.seenIntro = true; save(); } if (st === 'play' && G.n) logReps(G.id, G.n, false); queue = []; try { speechSynthesis.cancel(); } catch (e) {} goHome(); };
+xBtn.onclick = () => { if (SENSOR) { netLeave(); location.href = location.pathname; return; } if (st === 'tv') { netLeave(); try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } return showTitle(); } if (st === 'howto') { S.seenIntro = true; save(); } if (st === 'play' && G.n) logReps(G.id, G.n, false); queue = []; try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } goHome(); };
 cv.addEventListener('pointerdown', () => { if (st === 'done' && T - G.doneAt > .6) next(); else if (st === 'howto' && HW.t > .4) howNext(); else if (st === 'show' && G.showT > .5) { if (G.showT < SHOW_A) G.showT = SHOW_A; else if (G.showT < SHOW_C) G.showT = SHOW_C; else { st = 'intro'; G.sd = 0; G.hold = 0; } } });
 
+function repStep(m, s, dt, need) {   // I1. Returns true exactly once per excursion.
+  if (m.rs === 'ret') { if (s < REP_RETURN) m.rs = 'ready'; return false; }      // must come back to rest first
+  if (s >= 1) m.hold += dt; else if (s < REP_KEEP) m.hold = Math.max(0, m.hold - dt * 2);
+  if (m.hold < need) return false;
+  m.hold = 0; m.rs = 'ret'; return true;
+}
+function addCreature(list, k, n) { if (list.length >= CRE_MAX) list.shift(); list.push({ k, n }); }   // I5
 function fire(side) {   // one rep: rings leave the working limb, something comes back to the creek
   G.side = side || 0; G.fireAt = T; G.idle = 0;
-  CRE.push({ k: KIND[G.id] ?? CRE.length % 4, n: CRE.length + 1 }); G.fx.push({ k: 'ring', x: ACT.x, ex: ACT.x, ey: ACT.y, t: 0 }); SFX.splash();
+  creN++; addCreature(CRE, KIND[G.id] ?? creN % 4, creN); G.fx.push({ k: 'ring', x: ACT.x, ex: ACT.x, ey: ACT.y, t: 0 }); SFX.splash();
   if (G.id === 'flex') { const k = KINDS[(Math.random() * KINDS.length) | 0]; G.got[k] = (G.got[k] || 0) + 1; }
   rep();
 }
@@ -1848,21 +1882,15 @@ function update(dt) {
       if (G.lost > 1.5) SFX.ready(); G.lost = 0;
       const r = signal(dt); G.s = r.s; G.sd += (clamp(r.s, -.2, 1.1) - G.sd) * (1 - Math.exp(-dt * 10));
       if (!G.busy && !G.end) {
-        if (G.rs === 'ready') { if (r.s >= 1) G.hold += dt; else if (r.s < .8) G.hold = Math.max(0, G.hold - dt * 2); if (G.hold >= e.hold) { G.hold = 0; G.rs = 'ret'; fire(r.side); } }
-        else if (r.s < .4) G.rs = 'ready';
+        if (repStep(G, r.s, dt, e.hold)) fire(r.side);
         const sn = stepNow(); if (sn !== G.stp) { G.stp = sn; if (G.n < 2 && sn < 2 && G.vs !== G.n * 2 + sn) { G.vs = G.n * 2 + sn; say(sentence((VERB[G.id] || VERB.free)[sn]) + '.'); } }
         if ((G.cue += dt) > 24) { G.cue = 0; say(VO[G.id][2]); }          // a quiet spell gets the instruction again, never a penalty
       }
       G.idle += dt; if (G.idle > 80 && !G.end && !G.busy && !SENSOR) G.end = T;      // a long rest ends the set and keeps what was done
     }
   }
-  if (G.id === 'stand' && !G.nymph && G.sd < .35) G.nymph = true;
   G.px += (G.n - G.px) * (1 - Math.exp(-dt * 3.5));
-  if (G.id === 'kick') { const k0 = T - dt - G.fireAt, k1 = T - G.fireAt; if (k0 < .55 && k1 >= .55) { G.fishUp = .0001; SFX.gulp(); } if (G.fishUp) { G.fishUp += dt * 2.2; if (G.fishUp >= 1) G.fishUp = 0; } }
-  if (G.id === 'abd' && G.busy) { const a0 = G.a; G.a += dt; const cross = t => a0 < t && G.a >= t; if (cross(.7) || cross(1.25)) SFX.splash(); if (cross(3.75)) { SFX.bark(); rep(); } if (G.a > 4.4) G.busy = false; }
-  if (G.id === 'march' && G.end && T - G.fireAt > .6 && !G.barked) { G.barked = true; SFX.bark(); }
-  G.bub.forEach(b => b.t += dt); G.bub = G.bub.filter(b => b.t < 4);
-  G.swarm.forEach(m => m.t += dt); G.fx.forEach(f => f.t += dt); G.fx = G.fx.filter(f => f.t < 1.4);
+  G.fx.forEach(f => f.t += dt); G.fx = G.fx.filter(f => f.t < 1.4);   // I5: effects expire
   if (G.end && T > G.end && !G.busy) finish();
 }
 
@@ -2016,7 +2044,6 @@ function dog(h, pose, ph = 0, stick = false) { // feet on y=0, shoulder height h
   }
   c.restore();
 }
-function stickArt(L) { c.strokeStyle = '#7a5a36'; c.lineWidth = L * .14; c.lineCap = 'round'; c.beginPath(); c.moveTo(-L / 2, 0); c.lineTo(L / 2, 0); c.moveTo(L * .1, 0); c.lineTo(L * .28, -L * .16); c.stroke(); }
 
 function sprite(k, f, w) { const im = BUGS[k % BUGS.length]; if (!im || !im.complete || !im.naturalWidth) return; const fw = im.naturalWidth / 12, h = w * im.naturalHeight / fw; c.drawImage(im, (((f | 0) % 12) + 12) % 12 * fw, 0, fw, im.naturalHeight, -w / 2, -h / 2, w, h); }
 function crayfish(L, curl = 0) { // faces +x; backs away with a tail flip
@@ -2034,145 +2061,8 @@ function crayfish(L, curl = 0) { // faces +x; backs away with a tail flip
 }
 function minnow(L, wag) { c.fillStyle = '#c9d6d2'; c.beginPath(); c.ellipse(0, 0, L * .4, L * .12, 0, 0, TAU); c.fill(); c.beginPath(); c.moveTo(-L * .36, 0); c.lineTo(-L * .55, -L * .12 + Math.sin(wag) * L * .05); c.lineTo(-L * .55, L * .12 + Math.sin(wag) * L * .05); c.fill(); c.fillStyle = '#5d7a78'; c.fillRect(-L * .3, -L * .02, L * .55, L * .035); c.fillStyle = '#111'; c.beginPath(); c.arc(L * .26, -L * .02, L * .03, 0, TAU); c.fill(); }
 function boulder(x, y, rx, ry, k = 0, glow = 0) { c.fillStyle = ['#8a7a66', '#a3927a', '#6f6557', '#b59f7d'][k % 4]; c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, TAU); c.fill(); c.fillStyle = '#ffffff22'; c.beginPath(); c.ellipse(x - rx * .2, y - ry * .4, rx * .5, ry * .25, 0, 0, TAU); c.fill(); if (glow > 0) { c.strokeStyle = C.amber; c.globalAlpha = clamp(glow); c.lineWidth = u; c.beginPath(); c.ellipse(x, y, rx + u, ry + u, 0, 0, TAU); c.stroke(); c.globalAlpha = 1; } }
-function netArt(r, got) { // hoop opening upward, bag below
-  c.lineCap = 'round'; c.fillStyle = '#ffffff16'; c.strokeStyle = '#f6f0e0aa'; c.lineWidth = u * .35;
-  c.beginPath(); c.moveTo(-r, 0); c.quadraticCurveTo(-r * .8, r * 1.5, 0, r * 1.7); c.quadraticCurveTo(r * .8, r * 1.5, r, 0); c.fill(); c.stroke();
-  for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(i * r * .28, 0); c.quadraticCurveTo(i * r * .24, r, i * r * .08, r * 1.66); c.stroke(); } for (let i = 1; i < 5; i++) { const y = i * r * .34, w = r * (1 - i * .16); c.beginPath(); c.moveTo(-w, y); c.quadraticCurveTo(0, y + r * .12, w, y); c.stroke(); }
-  let gi = 0; Object.entries(got).forEach(([k, n]) => { for (let i = 0; i < n; i++, gi++) { c.save(); c.translate(((gi % 3) - 1) * r * .34, r * (1.25 - Math.floor(gi / 3) * .3)); c.rotate(gi * 1.9); bug(k, r * .62); c.restore(); } });
-  c.strokeStyle = '#c9b98a'; c.lineWidth = u * 1.3; c.beginPath(); c.ellipse(0, 0, r, r * .26, 0, 0, TAU); c.stroke();
-}
 
 /* ---------- scenes: one per exercise ---------- */
-const cell = (n, i) => { const cols = W > H ? Math.min(n, 6) : Math.min(n, 3), rows = Math.ceil(n / cols), r = Math.floor(i / cols), inRow = r === rows - 1 ? n - cols * (rows - 1) : cols; return { fx: ((i % cols) + .5 + (cols - inRow) / 2) / cols, fy: rows > 1 ? r / (rows - 1) : .5, cols, rows }; };
-function scenePump() {            // ankle pumps: each pump sends a wave that carries the leaf downstream
-  const wy = H * .46, bed = H * .9, s = clamp(G.sd, 0, 1), R = reps(); creek(wy, bed);
-  c.fillStyle = '#9fcac2'; c.beginPath(); c.ellipse(W * .08, wy + u * .5, u * 15, u * (1 + s * 6), 0, Math.PI, TAU); c.fill();
-  G.fx.forEach(f => { if (f.k !== 'wave') return; const k = f.t / 1.4, x = W * (.08 + k * .95); c.globalAlpha = 1 - k; c.fillStyle = '#9fcac2'; c.beginPath(); c.ellipse(x, wy + u * .5, u * 11, u * 6 * (1 - k * .6), 0, Math.PI, TAU); c.fill(); c.globalAlpha = 1; });
-  boulder(W * .93, wy, u * 9, u * 5, 1);
-  const lx = lerp(W * .2, W * .82, G.px / R), lift = G.fx.reduce((a, f) => a + (f.k === 'wave' ? Math.max(0, 1 - Math.abs(W * (.08 + f.t / 1.4 * .95) - lx) / (u * 14)) : 0), 0);
-  c.save(); c.translate(lx, wy + Math.sin(T * 2) * u * .6 - lift * u * 4); c.rotate(Math.sin(T * 1.6) * .06 - lift * .12);
-  c.fillStyle = '#6f9a4a'; c.beginPath(); c.moveTo(-u * 15, 0); c.quadraticCurveTo(0, u * 7, u * 15, 0); c.quadraticCurveTo(0, -u * 2.5, -u * 15, 0); c.fill(); c.strokeStyle = '#4b6a3c'; c.lineWidth = u * .5; c.beginPath(); c.moveTo(-u * 13, u * .4); c.lineTo(u * 13, u * .4); c.stroke();
-  c.translate(0, -u * 4.5); sprite(4, 9, u * 22); c.restore();
-  if (G.hold > 0) ring(W * .08, wy - u * 16, u * 6, G.hold / EX.pump.hold);
-}
-function sceneSlide() {           // heel slides: the heel draws a stone back; something lives under each one
-  const wy = H * .09, bed = H * .34, s = clamp(G.sd, 0, 1), R = reps(); creek(wy, bed);
-  for (let i = 0; i < R; i++) {
-    const p = cell(R, i), x = W * p.fx, y = lerp(H * .44, H * .84, p.fy), rr = Math.min(W / p.cols * .34, (H * .5) / p.rows * .34, u * 15), done = i < G.n, k = done ? clamp((T - G.fireAt) / .7 + (i < G.n - 1 ? 1 : 0)) : 0;
-    c.fillStyle = '#0e222688'; c.beginPath(); c.ellipse(x, y + rr * .2, rr * 1.05, rr * .5, 0, 0, TAU); c.fill();
-    if (done) { c.save(); c.translate(x, y - rr * .1); c.scale(ease(k), ease(k)); sprite(i, k < 1 ? k * 12 : i * 5 + T * .5, rr * 2.3); c.restore(); }
-    c.save(); c.translate(x - rr, y + rr * .2); c.rotate(done ? -1.25 * ease(k) : i === G.n ? -s * .5 : 0); boulder(rr, -rr * .2, rr * 1.05, rr * .62, i); c.restore();
-    if (i === G.n && G.hold > 0) ring(x, y - rr * 1.2, rr * .45, G.hold / EX.slide.hold);
-  }
-}
-function sceneOpen() {            // lying hip abduction: each slide outward opens a side channel (seen from above)
-  const s = clamp(G.sd, 0, 1), R = reps(); c.fillStyle = mix('#6a5b3f', '#4b6a3c', HEALTH); c.fillRect(0, 0, W, H);
-  STONES.forEach((q, i) => { c.fillStyle = i % 2 ? mix('#75654a', '#557a44', HEALTH) : mix('#5c4e35', '#446238', HEALTH); c.beginPath(); c.ellipse(q.x * W, ((q.d * 7 + i * .13) % 1) * H, q.r * u * 3, q.r * u * 1.6, i, 0, TAU); c.fill(); });
-  const cx = y => W * .5 + Math.sin(y / H * 5) * W * .04, chan = (pts, w) => { [['#2f6f72', w], ['#7fb5ad', w * .7]].forEach(([col, lw]) => { c.strokeStyle = col; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round'; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); }); c.strokeStyle = '#ffffff66'; c.lineWidth = w * .08; c.setLineDash([u * 2, u * 5]); c.lineDashOffset = -T * u * 9; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); c.setLineDash([]); };
-  for (let i = 0; i < R; i++) {
-    const y0 = H * (.14 + .7 * (R > 1 ? i / (R - 1) : .5)), d = i % 2 ? 1 : -1, k = i < G.n ? (i === G.n - 1 ? lerp(.55, 1, ease(clamp((T - G.fireAt) / .8))) : 1) : i === G.n ? s * .55 : 0; if (k <= 0) continue;
-    const pts = []; for (let t = 0; t <= k + .001; t += .05) pts.push([cx(y0) + d * W * .4 * t, y0 + H * .09 * t * t]); chan(pts, u * 5.5);
-    if (k >= 1) { const [ex, ey] = pts[pts.length - 1]; c.fillStyle = '#7fb5ad'; c.strokeStyle = '#2f6f72'; c.lineWidth = u * .8; c.beginPath(); c.ellipse(ex, ey, u * 6, u * 4.4, 0, 0, TAU); c.fill(); c.stroke(); c.save(); c.translate(ex, ey + u); if (d < 0) c.scale(-1, 1); c.rotate(-.2); dun(u * 8, .3 + .3 * Math.sin(T * 3 + i)); c.restore(); }
-  }
-  const main = []; for (let y = -10; y <= H + 10; y += 12) main.push([cx(y), y]); chan(main, u * 12);
-  if (G.n < R && G.hold > 0) ring(cx(H * .5), H * (.14 + .7 * (R > 1 ? G.n / (R - 1) : .5)), u * 7, G.hold / EX.open.hold);
-}
-function sceneSets() {            // muscle squeezes: a paced hold warms the eggs; the camera cannot see a contraction, so this is a timer
-  const wy = H * .1, bed = H * .74, R = reps(), sq = G.ph < EX.sets.hold && !G.end, s = clamp(G.sd, 0, 1), cx = W / 2, cy = bed - u * 8; creek(wy, bed);
-  boulder(cx, cy + u * 4, u * 30, u * 12, 2);
-  for (let i = 0; i < R; i++) {
-    const a = i * 2.4, r = Math.sqrt(i + .5) * u * 4.6, x = cx + Math.cos(a) * r, y = cy - u * 3 + Math.sin(a) * r * .45, hot = i === G.n && sq ? s : 0;
-    if (i < G.n) { c.strokeStyle = '#f6f0e055'; c.lineWidth = u * .4; c.beginPath(); c.arc(x, y, u * 2.6, .4, Math.PI * 1.3); c.stroke(); const t = T * .5 + i * 1.7; c.save(); c.translate(cx + Math.cos(t) * W * (.2 + (i % 4) * .05), lerp(wy + u * 8, cy - u * 16, (i * 37 % 10) / 10) + Math.sin(t * 1.7) * u * 3); c.rotate(-Math.sin(t) > 0 ? 0 : Math.PI); bug('may', u * 9); c.restore(); }
-    else { if (hot) { c.fillStyle = C.amber; c.globalAlpha = hot * .35; c.beginPath(); c.arc(x, y, u * (3 + hot * 4), 0, TAU); c.fill(); c.globalAlpha = 1; } c.fillStyle = hot ? '#f6d488' : '#e9dcae'; c.globalAlpha = .9; c.beginPath(); c.arc(x, y, u * (2.6 + hot * .5), 0, TAU); c.fill(); c.globalAlpha = 1; c.fillStyle = '#5a4a2c'; c.beginPath(); c.arc(x + u * .5, y + u * .4, u * (.7 + hot * .5), 0, TAU); c.fill(); }
-  }
-  const ry = H * .32, rr = u * 15; ring(cx, ry, rr, G.end ? 0 : s, sq ? C.amber : C.cream);
-  c.fillStyle = sq ? C.amber : '#f6f0e066'; c.beginPath(); c.arc(cx, ry, rr * lerp(.62, .3, sq ? ease(s) : 1 - ease(1 - s)), 0, TAU); c.fill();
-}
-function sceneKick() {            // knee extensions: each straightened knee sends the trout on to the next fly
-  const wy = H * .22, bed = H * .86, s = clamp(G.sd, 0, 1), step = W * .55; G.scr = G.px * step; creek(wy, bed);
-  const fxx = W * .38, up = G.fishUp ? Math.sin(G.fishUp * Math.PI) : 0, dart = clamp((T - G.fireAt) / .55), fy = lerp(H * .52, wy + u * 5, up);
-  for (let j = Math.max(0, G.n - 1); j < Math.min(reps(), G.n + 3); j++) { if (j === G.n - 1 && (T - G.fireAt > .75)) continue; const x = fxx + u * 14 + (j + 1 - G.px) * step; ripples(x, wy, (T * .7 + j * .3) % 1); c.save(); c.translate(x, wy - u * 1.5); c.rotate(-.2); dun(u * 12, 0); c.restore(); }
-  G.fx.forEach(f => { if (f.k === 'ring') { ripples(fxx + u * 14, wy, f.t / 1.4); drops(fxx + u * 14, wy, f.t, 7, .6); } });
-  if (dart < 1 && dart > 0) { c.strokeStyle = '#ffffff55'; c.lineWidth = u * .6; for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(fxx - u * (22 + i * 6), fy + (i - 1.5) * u * 3); c.lineTo(fxx - u * (34 + i * 8), fy + (i - 1.5) * u * 3); c.stroke(); } }
-  c.save(); c.translate(fxx - s * u * 3, fy); c.rotate(-up * .8 + s * .08); trout(u * 36, T * (6 + s * 8 + (dart < 1 ? 14 : 0)), up); c.restore();
-  if (G.hold > 0) ring(fxx + u * 24, fy, u * 6, G.hold / EX.kick.hold);
-}
-function sceneMarch() {           // seated marching: each knee lift is one stepping stone for the dog
-  const wy = H * .58, bed = H * .93, s = clamp(G.sd, 0, 1), step = W * .36, x0 = W * .38; G.scr = G.px * step; creek(wy, bed);
-  for (let j = Math.floor(G.px) - 2; j <= G.px + 3; j++) { if (j < 0 || j > reps()) continue; const x = x0 + (j - G.px) * step; boulder(x, wy + u * 1.5, u * 12, u * 5.5, j, j === G.n + 1 && !G.end ? s : 0); c.fillStyle = '#ffffff33'; c.beginPath(); c.ellipse(x, wy + u * 2, u * 14, u * 1.6, 0, 0, TAU); c.fill(); }
-  const k = clamp((T - G.fireAt) / .5), hop = k < 1 ? Math.sin(k * Math.PI) : 0, dx = x0 + (G.n - (1 - ease(k)) - G.px) * step;
-  c.save(); c.translate(dx, wy - u * 3.6 - hop * u * 12); dog(u * 11, k < 1 ? 'run' : 'sit', s); c.restore();
-  if (G.hold > 0) ring(x0 + (G.n + 1 - G.px) * step, wy - u * 14, u * 6, G.hold / EX.march.hold);
-}
-function sceneHeel() {            // heel raises: bubbles rise from the bed and the minnows come to them
-  const wy = H * .14, bed = H * .86, s = clamp(G.sd, 0, 1), cx = W / 2; creek(wy, bed);
-  c.fillStyle = '#0e2226'; c.beginPath(); c.ellipse(cx, bed + u, u * 9, u * 2.2, 0, 0, TAU); c.fill(); c.fillStyle = C.amber; c.globalAlpha = s * .5; c.beginPath(); c.ellipse(cx, bed + u, u * 9, u * 2.2, 0, 0, TAU); c.fill(); c.globalAlpha = 1;
-  const bubble = (x, y, r) => { c.strokeStyle = '#e9f6f3'; c.lineWidth = u * .35; c.fillStyle = '#ffffff22'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(x - r * .35, y - r * .35, r * .18, 0, TAU); c.fill(); };
-  if (s > .05 && G.rs === 'ready') bubble(cx, bed - u * 2 - s * u * 3, u * (1 + s * 3.2));
-  G.bub.forEach(b => { if (b.t < 0) return; const y = bed - b.t * (bed - wy) / 2.6; if (y < wy) return; bubble(cx + b.x * u + Math.sin(b.t * 5 + b.x) * u * 2, y, u * b.r * (1 + b.t * .25)); });
-  const n = Math.min(2 + G.n * 2, 30); for (let i = 0; i < n; i++) { const a = T * (.5 + (i % 3) * .12) + i * 2.4, x = cx + Math.cos(a) * W * (.14 + (i % 5) * .045), y = lerp(wy + u * 14, bed - u * 14, (i * 37 % 11) / 11) + Math.sin(a * 2) * u * 2; c.save(); c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); minnow(u * 8, T * 12 + i); c.restore(); }
-  if (G.hold > 0) ring(cx, bed - u * 16, u * 6, G.hold / EX.heel.hold);
-}
-function sceneExt() {             // hip extension: the leg goes back and the crayfish flips backward to the next ledge
-  const wy = H * .14, bed = H * .78, s = clamp(G.sd, 0, 1), step = W * .42, x0 = W * .56; G.scr = -G.px * step; creek(wy, bed);
-  const k = clamp((T - G.fireAt) / .45), cxx = x0 - (G.n - (1 - ease(k)) - G.px) * step;
-  for (let j = Math.floor(G.px) - 1; j <= G.px + 3; j++) { if (j < 1 || j > reps()) continue; const x = x0 - (j - G.px) * step - u * 9; c.fillStyle = '#3a3f3a'; c.beginPath(); c.moveTo(x - u * 15, bed + u * 3); c.quadraticCurveTo(x - u * 16, bed - u * 12, x - u * 2, bed - u * 13); c.quadraticCurveTo(x + u * 11, bed - u * 13, x + u * 13, bed - u * 9); c.lineTo(x + u * 2, bed - u * 8); c.quadraticCurveTo(x - u * 6, bed - u * 6, x - u * 5, bed + u * 3); c.fill(); if (j === G.n + 1 && !G.end) { c.strokeStyle = C.amber; c.globalAlpha = s; c.lineWidth = u; c.beginPath(); c.arc(x, bed - u * 3, u * 6, Math.PI, TAU); c.stroke(); c.globalAlpha = 1; } }
-  if (k < 1) { c.fillStyle = '#b59f7d'; for (let i = 0; i < 7; i++) { c.globalAlpha = (1 - k) * .5; c.beginPath(); c.arc(cxx + u * (16 + i * 3) + k * u * 6, bed - u * (1 + (i * 5 % 6)) - k * u * 6, u * (2.5 + k * 4), 0, TAU); c.fill(); } c.globalAlpha = 1; }
-  c.save(); c.translate(cxx, bed - u * 3.5); crayfish(u * 34, k < 1 ? 1.2 : s * .9); c.restore();
-  if (G.hold > 0) ring(cxx, bed - u * 20, u * 6, G.hold / EX.ext.hold);
-}
-function sceneFlex() {            // standing knee raise: the sampling net comes up with the knee
-  const wy = H * .46, bed = H * .9, s = clamp(G.sd, 0, 1), cx = W / 2, r = u * 13, y = lerp(bed - u * 24, wy - u * 20, ease(s)); creek(wy, bed);
-  for (let i = 0; i < 5; i++) { const t = T * .12 + i * .21, x = ((t % 1) * 1.2 - .1) * W, yy = lerp(wy + u * 8, bed - u * 8, (i * 37 % 10) / 10) + Math.sin(T * 2 + i) * u * 2; c.save(); c.translate(x, yy); c.rotate(Math.sin(T * 3 + i) * .4); bug(KINDS[i % 6], u * 8); c.restore(); }
-  G.fx.forEach(f => { if (f.k === 'ring') { ripples(cx, wy, f.t / 1.4); drops(cx, wy, f.t, 11, .9); } });
-  c.strokeStyle = '#c9b98a'; c.lineWidth = u * 1.5; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx + r, y); c.lineTo(cx + r + u * 5, -u * 4); c.stroke();
-  c.save(); c.translate(cx, y); netArt(r, G.got); c.restore();
-  if (G.hold > 0) ring(cx, y - u * 9, u * 6, G.hold / EX.flex.hold);
-}
-function sceneStand() {           // sit to stand: the view comes up out of the water as he rises, and a mayfly hatches at the top
-  const s = clamp(G.sd, 0, 1), wy = lerp(H * .08, H * .7, ease(s)), bed = lerp(H * .9, H * 1.02, ease(s)), cx = W / 2; creek(wy, bed);
-  [[.16, 12], [.84, 15], [.92, 9]].forEach(([x, h]) => { c.strokeStyle = '#5c7a4a'; c.lineWidth = u * .9; c.beginPath(); c.moveTo(W * x, wy + u * 3); c.quadraticCurveTo(W * x + u * 2, wy - u * h * .5, W * x + Math.sin(T + x * 9) * u, wy - u * h); c.stroke(); });
-  G.swarm.forEach((m, i) => { const k = ease(clamp(m.t / 1.6)), x = lerp(cx, W * m.tx, k) + Math.sin(T * 1.3 + m.ph) * u * 3, y = lerp(wy - u * 2, wy * m.ty, k) + Math.sin(T * 2.2 + m.ph) * u * 4 * k; c.save(); c.translate(x, y); if (i % 2) c.scale(-1, 1); c.rotate(-.35 - Math.cos(T * 2.2 + m.ph) * .25); dun(u * 11, Math.abs(Math.sin(T * 22 + m.ph))); c.restore(); });
-  G.fx.forEach(f => { if (f.k === 'ring') { ripples(cx, wy, f.t / 1.4); drops(cx, wy, f.t, 7, .7); } });
-  if (G.nymph) { const y = lerp(H * .74, H * .665, s); c.save(); c.translate(cx + Math.sin(T * 3) * u * 1.5 * s, y); c.rotate(-Math.PI / 2 + Math.sin(T * 9) * .12 * (s > .05 ? 1 : .2)); bug('may', u * 20); c.restore(); if (G.hold > 0) ring(cx, y, u * 12, G.hold / EX.stand.hold); }
-}
-function sceneFetch() {           // standing hip abduction: the leg goes out, the stick goes out, the dog brings it back
-  const wy = H * .58, by = H * .47, x0 = W * .17, xe = W * .4, tx = W * .76, a = G.a, s = clamp(G.sd, 0, 1), h = u * 13;
-  creek(wy, H * .93);
-  c.fillStyle = '#5d7d4a'; c.beginPath(); c.moveTo(0, by); c.lineTo(W * .28, by); c.bezierCurveTo(W * .38, by, W * .4, wy + u * 4, W * .5, H * .96); c.lineTo(0, H); c.fill();
-  c.fillStyle = '#4b6a3c'; c.beginPath(); c.moveTo(0, by + u * 7); c.bezierCurveTo(W * .2, by + u * 4, W * .36, by + u * 10, W * .47, H * .93); c.lineTo(W * .5, H); c.lineTo(0, H); c.fill();
-  c.strokeStyle = '#7fa05f'; c.lineWidth = u * .7; for (let i = 0; i < 14; i++) { const x = W * .02 * i + u * 2; c.beginPath(); c.moveTo(x, by + u); c.lineTo(x + Math.sin(T * 2 + i) * u * .8, by - u * (2.5 + i % 3)); c.stroke(); }
-  const gy = x => x < W * .28 ? by : lerp(by, wy, clamp((x - W * .28) / (W * .12)));
-  const hx = x0 + h * 1.5, hy = by - h * 2.6; let sx, sy, rot, showStick = true, dx = x0, dy = by, pose = 'sit', face = 1, carry = false;
-  if (!G.busy) { rot = -.5 - s * 1.5; sx = hx - Math.sin(s * 1.2) * h * .8; sy = hy + (1 - Math.cos(s * 1.2)) * h * .5;
-    c.globalAlpha = .25 + s * .6; c.strokeStyle = C.cream; c.setLineDash([u * 1.2, u * 2.2]); c.lineWidth = u * .7; c.beginPath(); c.moveTo(hx, hy); c.quadraticCurveTo((hx + tx) / 2, hy - H * .22, tx, wy - u * 2); c.stroke(); c.setLineDash([]); c.globalAlpha = 1;
-    if (G.hold > 0) ring(sx, sy, u * 9, G.hold / EX.abd.hold);
-  } else {
-    if (a < .7) { const k = a / .7; sx = lerp(hx, tx, k); sy = lerp(hy, wy, k) - Math.sin(k * Math.PI) * H * .2; rot = a * 14; } else { sx = tx; sy = wy + Math.sin(T * 4) * u * .6; rot = .15; }
-    if (a < .25) { pose = 'sit'; }
-    else if (a < 1.0) { dx = lerp(x0, xe, (a - .25) / .75); dy = gy(dx); pose = 'run'; }
-    else if (a < 1.25) { const k = (a - 1) / .25; dx = lerp(xe, xe + u * 9, k); dy = wy - Math.sin(k * Math.PI) * u * 9; pose = 'run'; }
-    else if (a < 2.2) { dx = lerp(xe + u * 9, tx - h * .8, ease((a - 1.25) / .95)); dy = wy; pose = 'swim'; }
-    else if (a < 3.15) { dx = lerp(tx - h * .2, xe + u * 6, ease((a - 2.2) / .95)); dy = wy; pose = 'swim'; face = -1; carry = true; showStick = false; }
-    else if (a < 3.75) { dx = lerp(xe + u * 6, x0, (a - 3.15) / .6); dy = gy(dx); pose = 'run'; face = -1; carry = true; showStick = false; }
-    else { pose = a < 4.2 ? 'shake' : 'sit'; showStick = false; if (a < 4.3) drops(x0, by - h, (a - 3.75) * 1.4, 11, .8); }
-    if (a >= .7 && a < 1.6) { ripples(tx, wy, (a - .7) / .9); drops(tx, wy, a - .7, 7, .6); }
-    if (a >= 1.25 && a < 2.1) { ripples(xe + u * 9, wy, (a - 1.25) / .85); drops(xe + u * 9, wy, a - 1.25, 11); }
-    if (pose === 'swim') ripples(dx, wy, (T * 1.4) % 1 * .6);
-  }
-  if (showStick) { c.save(); c.translate(sx, sy); c.rotate(rot); stickArt(h * 1.3); c.restore(); }
-  c.save(); c.translate(dx, dy); c.scale(face, 1); dog(h, pose, s, carry); c.restore();}
-
-function sceneFree() {            // free movement: you stand in the creek. Whatever you move sends rings out and brings something back.
-  const wy = H * .3, bed = H * .88; creek(wy, bed);
-  (G.cre || []).forEach((n, i) => { const a = T * (.25 + (i % 4) * .05) + n * 2.1, k = n % 4, x = W * (.5 + Math.cos(a) * (.3 + (i % 3) * .07)), y = lerp(wy + u * 10, bed - u * 8, (n * 37 % 10) / 10) + Math.sin(a * 2) * u * 2; c.save();
-    if (k === 2) { c.translate(W * ((n * .23) % .8 + .1) + Math.sin(T + n) * u * 3, wy * (.35 + (n % 3) * .18) + Math.sin(T * 2.2 + n) * u * 3); c.rotate(-.35); dun(u * 9, Math.abs(Math.sin(T * 22 + n))); }
-    else if (k === 3) { c.translate(W * ((n * .31) % .84 + .08), bed + u * 3); sprite(n, n * 5 + T * .5, u * 17); }
-    else { c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 9, T * 12 + n) : trout(u * 22, T * 6 + n); } c.restore(); });
-  const P = avatar(true); if (!P) return;
-  G.fx.forEach(f => { if (f.k !== 'ring' || !lm[f.j]) return; const [x, y] = P(f.j); ripples(x, y, f.t / 1.4); drops(x, y, f.t, 9, .9); });
-  ENDS.forEach(i => { if (!vis(i)) return; const [x, y] = P(i), on = i === G.side && G.sd > .12, s = on ? clamp(G.sd) : 0; c.fillStyle = on ? (G.hold > 0 || s >= 1 ? '#7ee081' : C.amber) : '#f6f0e0aa'; c.beginPath(); c.arc(x, y, u * (1.6 + s * 2.6), 0, TAU); c.fill(); if (on && G.hold > 0) ring(x, y, u * 7, G.hold / EX.free.hold, '#7ee081'); });
-}
 /* The player's body stands in for the creek's health. The character sits, lies or stands on a dock at the waterline
    doing exactly what the player's leg is doing. Clean water spreads outward from his working limb: every rep widens
    the circle for good, holding the movement swells it, and whatever the exercise brings back (trout, minnows,
@@ -2197,9 +2087,8 @@ function sceneBody() {
   const ow = DW; DW = 1.9; actor(aid, ax, ay, z, clamp(G.sd)); DW = ow; PHN = 0;
   if (G.hold > 0 && st === 'play') ring(ACT.x, ACT.y - u * 9, u * 5, G.hold / EX[id].hold, '#7ee081');
 }
-const SCENES0 = { free: sceneFree,  pump: scenePump, slide: sceneSlide, open: sceneOpen, sets: sceneSets, kick: sceneKick, march: sceneMarch, heel: sceneHeel, abd: sceneFetch, ext: sceneExt, flex: sceneFlex, stand: sceneStand };
 
-const SCENES = {}; Object.keys(SCENES0).forEach(k => SCENES[k] = sceneBody);
+const SCENES = {}; IDS.forEach(id => { SCENES[id] = sceneBody; });
 
 /* the creek on the home screen: everything finished so far lives here */
 function sceneHome() {
@@ -2322,7 +2211,7 @@ function sceneHow() {
 /* ---------- pictograms: how to move, where the phone goes, the camera inset ---------- */
 /* ---------- the demonstration: before each exercise a figure does it twice, in the scene, and the creek answers ----------
    G.sd is driven by the figure while it plays, so the rails, the tone and the creek show what the movement will do. */
-let DW = 1, ACT = { x: 0, y: 0 }, PHN = 0, CRE = [];
+let DW = 1, ACT = { x: 0, y: 0 }, PHN = 0, CRE = [], creN = 0;
 /* ---------- the demonstrator: a jointed character ----------
    A creek biologist in chest waders and a bucket hat. Every part hangs off the same joints the exercise defines
    (hip, knee, ankle, toe, shoulder, elbow, hand), so the movement shown is the movement asked for: the trunk stays
@@ -2483,35 +2372,13 @@ function icon(id, z) { // tile / done-screen picture for an exercise
   c.restore();
 }
 const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [11, 13], [13, 15], [12, 14], [14, 16]];
-function pip(x, y, w, frac, bad) {
-  const h = w / asp; c.save(); c.beginPath(); c.roundRect(x, y, w, h, u * 3); c.clip(); c.fillStyle = '#0e2226'; c.fillRect(x, y, w, h);
-  if (!SIM && camOn) { c.save(); c.translate(x + w, y); c.scale(-1, 1); c.drawImage(vid, 0, 0, w, h); c.restore(); c.fillStyle = '#0e222655'; c.fillRect(x, y, w, h); if (roi) { c.strokeStyle = C.amber; c.lineWidth = 2; c.setLineDash([5, 5]); c.strokeRect(x + (1 - roi.x - roi.s) * w, y + roi.y * h, roi.s * w, roi.s * h); c.setLineDash([]); } }
-  if (lm) {
-    const e = EX[G.id], legOk = visLegs(e.leg), need = i => e.core.includes(i) || (!legOk.length && (e.leg.includes(i) || e.leg.includes(i - 1))), P = i => [x + (1 - lm[i].x) * w, y + lm[i].y * h];
-    c.lineCap = 'round'; c.lineWidth = Math.max(2, w * .022);
-    BONES.forEach(([a, b]) => { const ok = vis(a) && vis(b); if (!ok && !(need(a) && need(b))) return; c.strokeStyle = ok ? C.cream : C.red; c.globalAlpha = ok ? 1 : .6; c.beginPath(); c.moveTo(...P(a)); c.lineTo(...P(b)); c.stroke(); });
-    c.globalAlpha = 1; if (vis(0)) { c.fillStyle = C.cream; c.beginPath(); c.arc(...P(0), w * .05, 0, TAU); c.fill(); }
-  }
-  c.restore();
-  c.lineWidth = u * 1.1; c.strokeStyle = bad ? `rgba(226,102,79,${.5 + .5 * Math.sin(T * 6)})` : '#ffffff44'; c.beginPath(); c.roundRect(x, y, w, h, u * 3); c.stroke();
-  if (frac > 0) { const per = 2 * (w + h); c.strokeStyle = C.amber; c.setLineDash([per * clamp(frac), per]); c.beginPath(); c.roundRect(x, y, w, h, u * 3); c.stroke(); c.setLineDash([]); }
-  return h;
-}
 function pebbles(y) { const n = reps(), r = Math.min(u * 3.4, W * .86 / n / 2.6), x0 = W / 2 - (n - 1) * r * 1.3; c.fillStyle = '#0e2226cc'; c.beginPath(); c.roundRect(x0 - r * 2.2, y - r * 1.7, (n - 1) * r * 2.6 + r * 4.4, r * 3.4, r * 1.7); c.fill(); for (let i = 0; i < n; i++) { c.fillStyle = i < G.n ? C.amber : '#ffffff33'; c.beginPath(); c.ellipse(x0 + i * r * 2.6, y, r, r * .8, 0, 0, TAU); c.fill(); } }
-function stepBack(x, y, z, lying) { // prop the phone, move back until the body shows
-  c.save(); c.translate(x, y); c.scale(z, z); c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = C.cream; c.lineWidth = .07;
-  c.strokeRect(-.9, -.22, .26, .46); const k = (T * .6) % 1; c.globalAlpha = .9; c.strokeStyle = C.amber; c.beginPath(); c.moveTo(-.45 + k * .3, 0); c.lineTo(-.15 + k * .3, 0); c.moveTo(-.25 + k * .3, -.1); c.lineTo(-.15 + k * .3, 0); c.lineTo(-.25 + k * .3, .1); c.stroke(); c.globalAlpha = 1;
-  c.strokeStyle = C.cream; c.fillStyle = C.cream;
-  if (lying) { c.beginPath(); c.arc(.3, .2, .08, 0, TAU); c.fill(); c.beginPath(); c.moveTo(.42, .24); c.lineTo(1.1, .24); c.lineTo(1.1, .1); c.moveTo(.2, .36); c.lineTo(1.2, .36); c.stroke(); }
-  else { c.beginPath(); c.arc(.6, -.42, .09, 0, TAU); c.fill(); c.beginPath(); c.moveTo(.6, -.3); c.lineTo(.6, .05); c.lineTo(.5, .4); c.moveTo(.6, .05); c.lineTo(.7, .4); c.moveTo(.45, -.1); c.lineTo(.6, -.24); c.lineTo(.75, -.1); c.stroke(); }
-  c.restore();
-}
 
 /* ---------- seeing that you are read ----------
    bones() draws the tracked body. Cream = read. Amber = the limb being measured, green once it reaches the target.
    Red and dashed = a part this exercise needs and the camera cannot see.
    coach() is the placement screen: the camera as a mirror, your bones on top, a zone to stand in, and a distance
-   gauge whose green band is where to be. avatar() keeps the same bones in the creek while you play. */
+   gauge whose green band is where to be. It is the only place the skeleton is drawn; during play the character stands in for the body. */
 function bones(P, lw) {
   const e = EX[G.id], need = i => e.core.includes(i) || e.leg.some(j => j === i || j + 1 === i), act = st === 'play' && e.leg.length ? [23, 25, 27, 31].map(i => i + G.side) : [];
   c.lineCap = 'round'; c.lineJoin = 'round';
@@ -2543,28 +2410,12 @@ function coach(lostMode, over) {
   const word = ok && over ? over : lostMode && ok ? 'HOLD STILL' : FRAME_WORD[code], fs = Math.min(W * .1, u * 10, W * 1.5 / word.length); c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round'; c.lineWidth = fs * .24; c.strokeStyle = '#0e2226'; c.strokeText(word, W / 2, Math.max(zy - u * 4, fs * 1.6)); c.fillStyle = col; c.fillText(word, W / 2, Math.max(zy - u * 4, fs * 1.6));
   if (!over) { const dz = Math.min(W * .13, H * .07), dy = Math.min(H - dz * 1.2, zy + zh + dz * 1.5); demo(G.id, W / 2, dy, dz, demoP()); }
 }
-function avatar(big) {
-  if (PLACE === 'leg') { const land = W > H, h = big ? Math.min(H * .5, W * 1.1) : land ? H * .44 : H * .26, bx = big ? W / 2 : land ? W * .15 : W * .22, by = big ? H * .6 : land ? H * .64 : H * .76; if (!big) { c.fillStyle = '#0e222677'; c.beginPath(); c.ellipse(bx, by - h * .12, h * .5, h * .62, 0, 0, TAU); c.fill(); } DW = 1.9; demo(G.id === 'free' ? 'march' : G.id, bx, by, h * .62, clamp(G.sd)); DW = 1; return null; }   // no camera here: the character's leg follows the phone on yours
-  if (!lm) return; const v = lm.filter(p => p.visibility > .5); if (v.length < 4) return;
-  const land = W > H, h = big ? Math.min(H * .52, W * 1.15) : land ? H * .44 : H * .24, bx = big ? W / 2 : land ? W * .14 : W * .2, by = big ? H * .55 : land ? H * .6 : H * .73;
-  const xs = v.map(p => p.x * asp), ys = v.map(p => p.y), span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
-  const A = G.av || (G.av = { s: span, x: cx, y: cy }); A.s += (span - A.s) * .04; A.x += (cx - A.x) * .06; A.y += (cy - A.y) * .06; const sc = h / A.s;
-  if (!big) { c.fillStyle = '#0e222677'; c.beginPath(); c.ellipse(bx, by, h * .5, h * .62, 0, 0, TAU); c.fill(); }
-  const P = i => [bx - (PLACE === 'help' ? -1 : 1) * (lm[i].x * asp - A.x) * sc, by + (lm[i].y - A.y) * sc]; bones(P, Math.max(4, u * (big ? 2.1 : 1.4))); return P;
-}
 function legCard() {   // the phone goes flat on the thigh; the ring fills while it lies still
   c.fillStyle = '#0e2226d8'; c.fillRect(0, 0, W, H); const z = Math.min(W * .5, H * .3), cx = W / 2, cy = H * .5;
   DW = 1.9; demo('march', cx, cy, z, 0); DW = 1;
   c.save(); c.translate(cx + z * .04, cy - z * .27); c.rotate(-.02); c.fillStyle = '#0e2226'; c.strokeStyle = C.amber; c.lineWidth = z * .025; c.beginPath(); c.roundRect(-z * .15, -z * .035, z * .3, z * .07, z * .02); c.fill(); c.stroke(); c.restore();
   ring(cx, H * .16, u * 7, G.seen / 1.6, '#7ee081');
   const fs = Math.min(W * .07, u * 7); c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; [['HOLD THE PHONE FLAT', C.cream], ['ON YOUR THIGH.', C.amber]].forEach(([ln, col], i) => { const y = H * .82 + i * fs * 1.25; c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(ln, cx, y); c.fillStyle = col; c.fillText(ln, cx, y); });
-}
-function paintPlace_old() {
-  document.querySelectorAll('.pc').forEach(b => { const k = b.querySelector('canvas'), z = 208; k.width = k.height = z; const real = c; c = k.getContext('2d'); b.classList.toggle('on', b.dataset.p === PLACE);
-    if (b.dataset.p === 'leg') { DW = 1.9; demo('march', z * .5, z * .56, z * .7, 0); DW = 1; c.fillStyle = '#0e2226'; c.strokeStyle = C.amber; c.lineWidth = 4; c.beginPath(); c.roundRect(z * .5 + z * .7 * (-.1), z * .56 - z * .7 * .305, z * .7 * .3, z * .7 * .07, 3); c.fill(); c.stroke(); }
-    if (b.dataset.p === 'prop') { c.fillStyle = '#7ee08133'; c.beginPath(); c.moveTo(z * .16, z * .56); c.lineTo(z * .98, z * .12); c.lineTo(z * .98, z * .98); c.fill(); c.fillStyle = '#0e2226'; c.strokeStyle = C.cream; c.lineWidth = 4; c.save(); c.translate(z * .14, z * .62); c.rotate(-.25); c.beginPath(); c.roundRect(-z * .03, -z * .16, z * .06, z * .18, 3); c.fill(); c.stroke(); c.restore(); c.strokeStyle = '#c9b98a'; c.lineWidth = 5; c.beginPath(); c.moveTo(z * .04, z * .66); c.lineTo(z * .26, z * .66); c.moveTo(z * .08, z * .66); c.lineTo(z * .08, z * .9); c.moveTo(z * .22, z * .66); c.lineTo(z * .22, z * .9); c.stroke(); DW = 1.9; demo('flex', z * .7, z * .6, z * .52, .9); DW = 1; }
-    if (b.dataset.p === 'help') { DW = 1.9; demo('abd', z * .7, z * .6, z * .52, .7); DW = 1; c.strokeStyle = C.cream; c.fillStyle = C.cream; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.arc(z * .2, z * .32, z * .06, 0, TAU); c.fill(); c.beginPath(); c.moveTo(z * .2, z * .42); c.lineTo(z * .2, z * .66); c.lineTo(z * .14, z * .88); c.moveTo(z * .2, z * .66); c.lineTo(z * .27, z * .88); c.moveTo(z * .2, z * .46); c.lineTo(z * .36, z * .5); c.stroke(); c.fillStyle = '#0e2226'; c.strokeStyle = C.amber; c.lineWidth = 4; c.beginPath(); c.roundRect(z * .35, z * .41, z * .06, z * .15, 3); c.fill(); c.stroke(); }
-    c = real; });
 }
 function paintPlace() { document.querySelectorAll('.pc').forEach(b => { const k = b.querySelector('canvas'), z = 208; k.width = k.height = z; const real = c; c = k.getContext('2d'); b.classList.toggle('on', b.dataset.p === PLACE); placePic(b.dataset.p, z); c = real; }); }
 let placeCb = null;
@@ -2625,9 +2476,9 @@ const NET = { room: '', id: '', seq: 0, on: false, busy: 0, err: 0, state: '' };
 const roomUrl = op => `${WORKER}/trig/${encodeURIComponent(NET.room)}/${op}`;
 async function jf(url, body, ms = 8000) { const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms); try { const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal } : { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(tm); } }
 async function netJoin(room, name) { NET.room = room; NET.state = 'joining'; try { const j = await jf(roomUrl('join'), { name, color: '#f2b84b' }); NET.id = j.peerId; NET.seq = j.seq || 0; NET.on = true; NET.state = 'ok'; } catch (e) { NET.state = 'fail'; throw e; } }
-function netSend(msg) { if (!NET.on || NET.busy > 2) return; NET.busy++; jf(roomUrl('send'), { peerId: NET.id, msg }, 5000).catch(() => {}).finally(() => NET.busy--); }   // never queue more than three: a stale skeleton is worth nothing
-function netPoll(onMsg, every) { if (!NET.on) return; jf(roomUrl('poll') + `?peerId=${encodeURIComponent(NET.id)}&after=${NET.seq}`, null, 6000).then(d => { NET.err = 0; NET.state = 'ok'; NET.seq = Math.max(NET.seq, d.seq || 0); (d.messages || []).forEach(e => { if (e && e.from !== NET.id && e.msg) onMsg(e.from, e.msg); }); }).catch(() => { if (++NET.err > 4) NET.state = 'fail'; }).finally(() => setTimeout(() => netPoll(onMsg, every), NET.err ? 1200 : every)); }
-function netLeave() { if (NET.on) { NET.on = false; jf(roomUrl('leave'), { peerId: NET.id }, 3000).catch(() => {}); } }
+function netSend(msg) { if (!NET.on || NET.busy > 2) return; NET.busy++; jf(roomUrl('send'), { peerId: NET.id, msg }, 5000).catch(e => note('async', e)).finally(() => NET.busy--); }   // never queue more than three: a stale skeleton is worth nothing
+function netPoll(onMsg, every) { if (!NET.on) return; jf(roomUrl('poll') + `?peerId=${encodeURIComponent(NET.id)}&after=${NET.seq}`, null, 6000).then(d => { NET.err = 0; NET.state = 'ok'; NET.seq = Math.max(NET.seq, d.seq || 0); (d.messages || []).forEach(e => { if (e && e.from !== NET.id && e.msg) onMsg(e.from, e.msg); }); }).catch(() => { if (++NET.err > 4) NET.state = 'fail'; }).finally(() => { if (NET.err >= NET_ERR_MAX) { NET.on = false; NET.state = 'fail'; note('relay', 'gave up after ' + NET.err + ' failed polls'); return; } setTimeout(() => netPoll(onMsg, every), NET.err ? 1200 : every); }); }
+function netLeave() { if (NET.on) { NET.on = false; jf(roomUrl('leave'), { peerId: NET.id }, 3000).catch(e => note('async', e)); } }
 
 /* a phone that scanned the code: this player's camera */
 let SENSOR = false, myNum = -1, sendT = 0;
@@ -2635,7 +2486,7 @@ async function sensorStart() {
   PLACE = 'prop';
   $('title').hidden = true; audio(); wake(); SENSOR = true; newGame('free'); st = 'load'; xBtn.hidden = false;
   say('Lean the phone up, about waist high, facing you. Take three big steps back. Then watch the big screen.');
-  netJoin(Q.get('join'), 'PHONE').then(() => netPoll((from, m) => { if (m.type === 'tv' && m.num && m.num[NET.id] != null) myNum = m.num[NET.id]; }, 1500)).catch(() => {});
+  netJoin(Q.get('join'), 'PHONE').then(() => netPoll((from, m) => { if (m.type === 'tv' && m.num && m.num[NET.id] != null) myNum = m.num[NET.id]; }, 1500)).catch(e => note('async', e));
   if (!SIM) { try { await Promise.all([startCam(), loadPose()]); } catch (e) { NET.cam = 'fail'; } }
   st = 'intro';
 }
@@ -2659,6 +2510,7 @@ async function tvStart() {
 }
 function tvMsg(from, m) {
   if (m.type !== 'p') return; let p = TV.pl[from];
+  if (!p && TV.order.length >= PCOL.length) return;   // the room is full
   if (!p) { p = TV.pl[from] = { i: TV.order.length, n: m.n || 0, reps: 0, was: false }; TV.order.push(from); SFX.ready();
     say(`Player ${p.i + 1} joined. Lean your phone up, about waist high, facing you. Take three big steps back. When your figure here turns bright, move an arm or a leg, and hold it.`); }
   Object.assign(p, { last: T, pts: m.pts, s: m.s, h: m.h, j: m.j, ok: m.ok, f: m.f });
@@ -2666,7 +2518,7 @@ function tvMsg(from, m) {
   if (m.n > p.n) { const k = Math.min(3, m.n - p.n); p.n = m.n; for (let q = 0; q < k; q++) tvRep(p); } else p.n = m.n;
 }
 function tvRep(p) {
-  TV.total++; p.reps++; TV.fx.push({ p, j: p.j, t: 0 }); TV.cre.push(TV.cre.length); SFX.plink((p.reps - 1) % 10); SFX.splash();
+  TV.total++; p.reps++; TV.fx.push({ p, j: p.j, t: 0 }); if (TV.cre.length >= CRE_MAX) TV.cre.shift(); TV.cre.push(TV.total); SFX.plink((p.reps - 1) % 10); SFX.splash();
   const N = Math.max(1, tvActive().length);
   if (TV.total >= (TV.mile + 1) * 10 * N) { TV.mile++; SFX.win(); say(HEALTH > .7 ? 'The creek is clean. Keep it clean.' : `${TV.total}. Look at the water.`, true); }
   else if (TV.total % 5 === 0) say(String(TV.total), true);
@@ -2748,7 +2600,7 @@ function openSetup() {
   el.hidden = false; el.scrollTop = 0;
   $('sx').onclick = () => { el.hidden = true; paintHome(); };
   el.querySelectorAll('input[data-k]').forEach(i => i.onchange = () => { S[i.dataset.k] = i.checked; save(); if (i.dataset.k === 'music') music(S.music); if (i.dataset.k === 'snd' && S.snd) audio(); });
-  $('trk').onchange = ev => { S.track = +ev.target.value; save(); songErr = 0; loadTrack(); if (S.music) song.play().catch(() => {}); };
+  $('trk').onchange = ev => { S.track = +ev.target.value; save(); songErr = 0; loadTrack(); if (S.music) song.play().catch(e => note('async', e)); };
   el.querySelectorAll('.row[data-id]').forEach(r => {
     const id = r.dataset.id, x = S.ex[id];
     r.querySelector('input').onchange = ev => { x.on = ev.target.checked; r.classList.toggle('offr', !x.on); save(); };
@@ -2763,12 +2615,36 @@ $('go').onclick = () => { audio(); ambient(true); wake(); plip(820, .2); openPla
 $('where').onclick = () => { home.hidden = true; openPlace(() => { home.hidden = false; paintHome(); }); };
 $('mine').onclick = () => { audio(); ambient(true); wasFree = false; goHome(); };
 $('how').onclick = howStart; $('help').onclick = howStart;
+function selfTest() {   // the invariants, exercised. Open the page with ?selftest
+  const out = [], ok = (name, cond) => out.push((cond ? 'PASS  ' : 'FAIL  ') + name), mk = () => ({ rs: 'ready', hold: 0 });
+  let m = mk(), fires = 0; const run = (sig, secs) => { for (let i = 0; i < Math.round(secs * 50); i++) if (repStep(m, sig, .02, .5)) fires++; };
+  run(.95, 3); ok('I1 no rep below the prescribed size', fires === 0);
+  run(1.1, .3); ok('I1 no rep before the hold is complete', fires === 0);
+  run(1.1, .4); ok('I1 one rep once held', fires === 1);
+  run(1.1, 6); ok('I1 holding longer adds nothing', fires === 1);
+  run(.6, 1); run(1.1, 2); ok('I1 no second rep without returning to rest', fires === 1);
+  run(.1, .2); run(1.1, 1); ok('I1 a second rep after returning', fires === 2);
+  m = mk(); fires = 0; run(5, .4); ok('I1 going much further does not count sooner', fires === 0);
+  m = mk(); fires = 0; for (let k = 0; k < 20; k++) { run(1.2, .06); run(.85, .06); } ok('I1 flicker around the target does not count early', fires <= 1);
+  const list = []; for (let i = 0; i < CRE_MAX * 3; i++) addCreature(list, i % 6, i); ok('I5 creatures stay under their ceiling', list.length === CRE_MAX);
+  for (let i = 0; i < DIAG_MAX * 3; i++) note('test', i); ok('I5 the failure notes stay under their ceiling', DIAG.length === DIAG_MAX); DIAG.length = 0;
+  ok('every exercise has a name, steps, and three sizes', IDS.every(id => VO[id] && VO[id].length === 4 && VERB[id] && VERB[id].length === 3 && EX[id].amp.length === 3 && EX[id].hold > 0));
+  ok('sizes never get easier as they get larger', IDS.every(id => EX[id].amp[0] <= EX[id].amp[1] && EX[id].amp[1] <= EX[id].amp[2]) && Object.values(TAMP).every(a => a[0] <= a[1] && a[1] <= a[2]));
+  ok('I3 nothing prescribed is on by default', EX_DEFAULT.on === false && Object.isFrozen(EX_DEFAULT));
+  ok('angle of perpendicular directions is 90', Math.abs(angle({ x: 1, y: 0 }, { x: 0, y: 1 }) - 90) < 1e-6);
+  const tr = {}; track(tr, 5, .02); ok('a resting value reads as zero movement', Math.abs(track(tr, 5, .02)) < 1e-9 && track(tr, 7, .02) > 1.9);
+  const pl = PLACE; PLACE = 'leg'; ok('on the leg, each exercise is either read by tilt or led by voice', IDS.every(id => !!TAMP[id] !== isTimed(id) || EX[id].sig === 'timer')); PLACE = pl;
+  ok('I4 mended-water fraction is a fraction', baseHealth() >= 0 && baseHealth() <= 1);
+  const pre = document.createElement('pre'); pre.id = 'selftest'; pre.style.cssText = 'position:fixed;inset:0;margin:0;padding:16px;overflow:auto;background:#0e2226;color:#f6f0e0;font:14px/1.5 ui-monospace,monospace;z-index:9'; pre.textContent = out.join('\n') + '\n\n' + (out.some(l => l.startsWith('FAIL')) ? 'SOME CHECKS FAILED' : 'ALL ' + out.length + ' CHECKS PASSED'); document.body.appendChild(pre);
+  window.__selftest = out;
+}
+if (Q.has('selftest')) selfTest();
 if (Q.get('g') && EX[Q.get('g')]) begin([Q.get('g')]);
 else if (!Q.has('notitle')) showTitle();
 $('big').onclick = tvStart;
 if (Q.get('join')) { $('go').textContent = 'JOIN'; $('go').onclick = sensorStart; $('big').parentNode.style.display = 'none'; }   // a phone that scanned the code: one button
-window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
-if (SIM) { const real = say; window.__say = t => __riffle.said.push(t); }
+window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, diag: DIAG, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
+if (SIM) { const real = say; window.__say = t => { if (__riffle.said.length >= 400) __riffle.said.shift(); __riffle.said.push(t); }; }
 </script>
 </body>
 </html>
