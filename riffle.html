@@ -29,6 +29,9 @@ html,body{margin:0;height:100%;background:var(--deep);color:var(--cream);overflo
 @media (orientation:landscape) and (max-height:520px){#place{flex-direction:row;flex-wrap:wrap}#place h2{width:100%}.pc{width:min(31vw,300px);grid-template-columns:1fr;text-align:center}.pc canvas{margin:0 auto;width:84px;height:84px}}
 #skip{position:fixed;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:56px;height:56px;border-radius:50%;border:0;background:#0e2226cc;color:var(--cream);display:grid;place-items:center;cursor:pointer}
 #skip svg{width:26px;height:26px}
+#lv{display:flex;gap:8px;background:#0e2226b0;border-radius:30px;padding:5px}
+#lv button{border:0;border-radius:24px;background:transparent;color:var(--cream);font-family:inherit;font-weight:800;font-size:14px;letter-spacing:.1em;padding:11px 16px;cursor:pointer}
+#lv button.on{background:var(--amber);color:var(--ink)}
 #how,#mine,#big{border:0;background:#0e2226b0;color:var(--cream);font-family:inherit;font-weight:700;font-size:13px;line-height:1;letter-spacing:.12em;padding:13px 14px;border-radius:30px;cursor:pointer}
 h1{position:absolute;left:16px;top:max(12px,env(safe-area-inset-top));margin:0;font-size:20px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;display:flex;align-items:center;gap:.4em;color:var(--ink)}
 h1 svg{width:1.3em;height:1.3em}
@@ -95,7 +98,7 @@ h1 svg{width:1.3em;height:1.3em}
     <button class="rb" id="all" style="order:1" aria-label="Play all"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12.5-7.5a1 1 0 0 0 0-1.8L8.5 3.6A1 1 0 0 0 7 4.5z"/></svg></button>
   </div>
 </div>
-<div id="title" hidden><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">BIG SCREEN</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">HOW TO PLAY</button></div></div>
+<div id="title" hidden><div id="lv"><button data-w="creek">1 · CREEK</button><button data-w="mine">2 · COAL MINE</button></div><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">BIG SCREEN</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">HOW TO PLAY</button></div></div>
 <div id="place" hidden>
   <h2>WHERE IS THE PHONE?</h2>
   <button class="pc" data-p="leg"><canvas></canvas><div><b>ON MY LEG</b><span>Hold it flat on your thigh. It feels your leg move. You can see it and tap it.</span></div></button>
@@ -1546,6 +1549,7 @@ function soundFrame(dt) {   // the only bed is running water: thin when the cree
   const hd = mv > 0 && G.hold > 0; if (hd && !soundFrame.h) plip(); soundFrame.h = hd;                                  // one drop when the hold begins
 }
 const plip = (f = 880, v = .15) => tone(f, .12, 'sine', v, .55);
+function chirp() { for (let i = 0; i < 5; i++) tone(2500 + ((i * 617) % 900), .07, 'sine', .06, i % 2 ? 1.35 : .8, i * .09); }   // five short notes, bounded
 function tone(f, dur = .5, type = 'sine', vol = .2, slide = 0, when = 0) {
   if (!AC || !S.snd) return; const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + dur);
@@ -1596,6 +1600,7 @@ song.addEventListener('error', () => { if (/\.mp3$/.test(song.src)) { loadTrack(
          touched after the first tap: the session runs itself, an arm overhead skips or starts again, both arms stop.
    help  someone else holds the phone, points the back camera at the player, and taps for them. */
 let PLACE = Q.get('place') || S.place || 'leg';
+let WORLD = Q.get('world') === 'mine' || (!Q.get('world') && S.world === 'mine') ? 'mine' : 'creek';   // level 1 the creek, level 2 the coal mine
 const TAMP = { free: [13, 13, 13], march: [9, 15, 22], flex: [14, 24, 36], stand: [38, 52, 66], slide: [12, 22, 34], abd: [7, 12, 17], ext: [6, 10, 14] };   // degrees of thigh tilt for small / medium / large
 const TILT = { g: null, base: null, t: -9, ang: 0, on: false, denied: false };
 const isTimed = id => EX[id].sig === 'timer' || PACED || (PLACE === 'leg' && !TAMP[id]);
@@ -1811,7 +1816,7 @@ function showTitle() { st = 'title'; titleAt = T; newGame('kick'); home.hidden =
 function begin(ids) { if (!ids.length) return; CRE = []; creN = 0; wasFree = ids[0] === 'free'; $('title').hidden = true; queue = ids.slice(); sessTotal = ids.length; sessDone = 0; next(); }
 async function next(keepVoice) {
   const id = queue.shift();
-  if (!id) { if (sessDone) say('Session done. Look: the water is clearer.' + (PLACE === 'prop' && camOn ? ' Raise one arm to go again.' : '')); return goHome(); }
+  if (!id) { if (sessDone) say('Session done. Look: the ' + (WORLD === 'mine' ? 'air' : 'water') + ' is clearer.' + (PLACE === 'prop' && camOn ? ' Raise one arm to go again.' : '')); return goHome(); }
   if (id === 'free' && sessDone) keepVoice = true;
   newGame(id); home.hidden = true; xBtn.hidden = false; audio(); ambient(true); music(true); wake();
   if (id === 'free' && sessDone) say('Again, when you are ready.'); else say(PLACE === 'leg' ? (id === 'free' ? '' : VO[id][0] + '. ') + (isTimed(id) ? 'Follow my voice.' : 'Hold the phone flat on your thigh.') : id === 'free' ? 'Put the phone where it can see you.' : `${VO[id][0]}. ${VO[id][1]}.`, !keepVoice);
@@ -1832,7 +1837,7 @@ function rep() {
   if (!SENSOR && G.n < 2 && !isTimed(G.id)) setTimeout(() => say(sentence((VERB[G.id] || VERB.free)[2]) + '.'), 500);
   if (SENSOR) { G.n++; G.cue = 0; SFX.plink((G.n - 1) % 10); return; }   // the big screen keeps score and does the talking
   G.n++; G.cue = 0; SFX.plink(G.n - 1); say(String(G.n), true); if (G.n >= reps()) G.end = T + 1.6; }
-function finish() { const whole = G.n >= reps(); logReps(G.id, G.n, whole); sessDone++; st = 'done'; G.doneAt = T; if (whole) { SFX.win(); say('Done. ' + VO[G.id][3], true); } else say(G.n ? 'Saved. Rest now.' : 'Resting.', true); }
+function finish() { const whole = G.n >= reps(); logReps(G.id, G.n, whole); sessDone++; st = 'done'; G.doneAt = T; if (whole) { SFX.win(); say('Done. ' + (WORLD === 'mine' ? 'The canary is singing.' : VO[G.id][3]), true); } else say(G.n ? 'Saved. Rest now.' : 'Resting.', true); }
 xBtn.onclick = () => { if (SENSOR) { netLeave(); location.href = location.pathname; return; } if (st === 'tv') { netLeave(); try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } return showTitle(); } if (st === 'howto') { S.seenIntro = true; save(); } if (st === 'play' && G.n) logReps(G.id, G.n, false); queue = []; try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } goHome(); };
 cv.addEventListener('pointerdown', () => { if (st === 'done' && T - G.doneAt > .6) next(); else if (st === 'howto' && HW.t > .4) howNext(); else if (st === 'show' && G.showT > .5) { if (G.showT < SHOW_A) G.showT = SHOW_A; else if (G.showT < SHOW_C) G.showT = SHOW_C; else { st = 'intro'; G.sd = 0; G.hold = 0; } } });
 
@@ -1845,7 +1850,7 @@ function repStep(m, s, dt, need) {   // I1. Returns true exactly once per excurs
 function addCreature(list, k, n) { if (list.length >= CRE_MAX) list.shift(); list.push({ k, n }); }   // I5
 function fire(side) {   // one rep: rings leave the working limb, something comes back to the creek
   G.side = side || 0; G.fireAt = T; G.idle = 0;
-  creN++; addCreature(CRE, KIND[G.id] ?? creN % 4, creN); G.fx.push({ k: 'ring', x: ACT.x, ex: ACT.x, ey: ACT.y, t: 0 }); SFX.splash();
+  creN++; addCreature(CRE, KIND[G.id] ?? creN % 4, creN); G.fx.push({ k: 'ring', x: ACT.x, ex: ACT.x, ey: ACT.y, t: 0 }); if (WORLD === 'mine') chirp(); else SFX.splash();
   if (G.id === 'flex') { const k = KINDS[(Math.random() * KINDS.length) | 0]; G.got[k] = (G.got[k] || 0) + 1; }
   rep();
 }
@@ -2069,25 +2074,94 @@ function boulder(x, y, rx, ry, k = 0, glow = 0) { c.fillStyle = ['#8a7a66', '#a3
    mayflies, crayfish, the bench beetles) is only alive inside it. Outside the circle the creek is still wrecked. */
 function sceneBody() {
   const id = G.id, aid = id === 'free' ? (PLACE === 'leg' ? 'march' : 'abd') : id, z = Math.min(W * .4, H * .27), wy = H * .53, bed = H * .9, ax = W * .4, ay = wy + z * .05 - z * .44, hs = HEALTH, ps = PUSH;
-  HEALTH = hs * .4; PUSH = 0; creek(wy, bed);
+  if (WORLD === 'mine') mineWrecked(wy, bed); else { HEALTH = hs * .4; PUSH = 0; creek(wy, bed); }
   const cx0 = ax + z * .3, R = u * 10 + Math.hypot(W, H) * .95 * ease(clamp(hs)) + ps * u * 10 + Math.sin(T * 2) * u * .6;
-  c.save(); c.beginPath(); c.arc(cx0, wy, R, 0, TAU); c.clip(); HEALTH = 1; creek(wy, bed);
+  c.save(); c.beginPath(); c.arc(cx0, wy, R, 0, TAU); c.clip(); if (WORLD === 'mine') mineHealed(wy, bed); else { HEALTH = 1; creek(wy, bed);
   CRE.forEach((q, i) => { const n = q.n, k = q.k, a = T * (.22 + (i % 4) * .05) + n * 2.1, x = W * (.5 + Math.cos(a) * (.36 + (i % 3) * .05)), y = lerp(wy + u * 12, bed - u * 9, (n * 37 % 10) / 10) + Math.sin(a * 2) * u * 2; c.save();
     if (k === 2) { c.translate(W * ((n * .23) % .8 + .1) + Math.sin(T + n) * u * 3, wy * (.22 + (n % 3) * .2) + Math.sin(T * 2.2 + n) * u * 3); c.rotate(-.35); dun(u * 9, Math.abs(Math.sin(T * 22 + n))); }
     else if (k === 3) { c.translate(W * ((n * .31) % .84 + .08), bed + u * 3); sprite(n, n * 5 + T * .5, u * 17); }
     else if (k === 5) { c.translate(W * ((n * .37) % .8 + .1), bed - u * 1.5); if (n % 2) c.scale(-1, 1); crayfish(u * 18, .3 + .2 * Math.sin(T + n)); }
     else if (k === 4) { c.translate(x, y); c.rotate(Math.sin(a) > 0 ? Math.PI : 0); bug(KINDS[n % 6], u * 9); }
-    else { c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 9, T * 12 + n) : trout(u * 24, T * 6 + n); } c.restore(); });
+    else { c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 9, T * 12 + n) : trout(u * 24, T * 6 + n); } c.restore(); }); }
   c.restore(); HEALTH = hs; PUSH = ps;
   c.strokeStyle = '#ffffff'; c.globalAlpha = .55; c.lineWidth = u * .7; c.beginPath(); c.arc(cx0, wy, R, 0, TAU); c.stroke(); c.globalAlpha = .2; c.beginPath(); c.arc(cx0, wy, R + u * 2.5 + Math.sin(T * 3) * u, 0, TAU); c.stroke(); c.globalAlpha = 1;   // the edge of the mended water
   G.fx.forEach(f => { if (f.k !== 'ring') return; const k = f.t / 1.4; c.strokeStyle = '#fff'; c.lineWidth = u * .9; c.globalAlpha = 1 - k; c.beginPath(); c.arc(f.x, wy, u * 6 + k * R * .9, 0, TAU); c.stroke(); c.globalAlpha = 1; drops(f.ex, Math.min(f.ey, wy), f.t, 9, .9); });
   const dx1 = ax + z * .82, dy = wy + z * .05; c.fillStyle = '#6b4f33'; for (let x = z * .3; x < dx1; x += z * .62) c.fillRect(x, dy, z * .07, bed - dy + u * 3);                                             // the dock he works from
   c.fillStyle = '#a47a4d'; c.fillRect(-4, dy, dx1 + 4, z * .075); c.fillStyle = '#7a5937'; c.fillRect(-4, dy + z * .055, dx1 + 4, z * .02); c.strokeStyle = '#ffffff66'; c.lineWidth = u * .4; c.beginPath(); c.moveTo(0, dy); c.lineTo(dx1, dy); c.stroke();
+  if (WORLD === 'mine') canary(Math.max(z * .3, ax - z * .8), wy + z * .05, z * .5, hs, ps);
   PHN = PLACE === 'leg' && !isTimed(id) ? (st === 'show' ? clamp((G.showT - SHOW_A) / .7) : 1) : 0;
   const ow = DW; DW = 1.9; actor(aid, ax, ay, z, clamp(G.sd)); DW = ow; PHN = 0;
   if (G.hold > 0 && st === 'play') ring(ACT.x, ACT.y - u * 9, u * 5, G.hold / EX[id].hold, '#7ee081');
 }
 
+/* ---------- level 2: canary in a coal mine ----------
+   The same theory as the creek with air in place of water. Outside the circle is the mine: dark strata, coal, timber,
+   dust. Inside it the mine is already reclaimed: daylight, bamboo, and a panda for every rep. The canary is the
+   instrument that says how the air is. It sits in a crate under a glass bell beside the player's stand-in; it droops
+   while the air is bad, straightens as the circle grows, sings on each rep, and the glass lifts off once the air is
+   good. Drawn as cut and pasted paper: flat bands, dashed stitch outlines, hatch marks, a stamp and a scrap of music. */
+function bandsAcross(cols, alpha, wob) {      // horizontal strata, the same nine every time
+  for (let i = 0; i < 9; i++) { const y0 = view9(i), y1 = view9(i + 1); c.fillStyle = cols[i % cols.length]; c.globalAlpha = alpha; c.beginPath(); c.moveTo(0, y0);
+    for (let x = 0; x <= W + 20; x += 20) c.lineTo(x, y0 + Math.sin(x * .013 + i * 2.1) * u * wob); c.lineTo(W, y1 + u * 2); c.lineTo(0, y1 + u * 2); c.fill(); } c.globalAlpha = 1; }
+const view9 = i => H * i / 9;
+function mineWrecked(wy, bed) {
+  c.fillStyle = '#211f1c'; c.fillRect(0, 0, W, H); bandsAcross(['#2e2a25', '#262320', '#3a3229', '#1c1b19'], 1, 1.6);
+  c.strokeStyle = '#7c8587'; c.lineWidth = u * .35; c.lineCap = 'round'; STONES.forEach((q, i) => { const x = q.x * W, y = ((q.d * 5 + i * .21) % 1) * H; c.globalAlpha = .18 + .3 * q.sq * .5; c.beginPath(); c.moveTo(x, y); c.lineTo(x + u * (1.5 + q.r * .5), y - u * (.6 + (i % 3) * .5)); c.stroke(); }); c.globalAlpha = 1;   // glints in the coal
+  c.fillStyle = '#4a3a28'; c.fillRect(W * .03, H * .08, u * 4, H); c.fillRect(W * .97 - u * 4, H * .08, u * 4, H); c.fillRect(0, H * .08, W, u * 4.4);                                     // timbers
+  c.strokeStyle = '#2c2218'; c.lineWidth = u * .3; for (let i = 0; i < 16; i++) { const y = H * (.12 + i * .055); c.beginPath(); c.moveTo(W * .03 + u, y); c.lineTo(W * .03 + u * 3, y + u * 1.4); c.moveTo(W * .97 - u * 3, y); c.lineTo(W * .97 - u, y + u * 1.4); c.stroke(); }
+  const lx = W * .8, ly = H * .2, g = c.createRadialGradient(lx, ly, 0, lx, ly, u * 26); g.addColorStop(0, '#f2b84b55'); g.addColorStop(1, '#f2b84b00'); c.fillStyle = g; c.fillRect(lx - u * 26, ly - u * 26, u * 52, u * 52);
+  c.strokeStyle = '#1a1816'; c.lineWidth = u * .5; c.beginPath(); c.moveTo(lx, H * .1); c.lineTo(lx, ly - u * 3); c.stroke(); c.fillStyle = '#c9963e'; c.beginPath(); c.roundRect(lx - u * 1.6, ly - u * 3, u * 3.2, u * 5, u * .8); c.fill();   // one lamp
+  c.fillStyle = '#131211'; for (let i = 0; i < 9; i++) { c.beginPath(); c.ellipse(W * (i * .13 - .02), bed + u * 4, u * (9 + (i % 3) * 4), u * (5 + (i % 2) * 3), 0, Math.PI, TAU); c.fill(); } c.fillRect(0, bed + u * 3.5, W, H);
+  c.fillStyle = '#9a958c'; MOTES.forEach(m => { c.globalAlpha = .35; c.beginPath(); c.arc(m.x * W + Math.sin(T * .4 + m.y * 9) * u * 2, ((m.y + T * m.v * .5) % 1) * H, m.r * u * 1.6, 0, TAU); c.fill(); }); c.globalAlpha = 1;                 // dust, falling
+}
+function bamboo(x, sway) { const seg = u * 9; c.lineCap = 'round'; for (let y = H + seg; y > -seg; y -= seg) { const k = (H - y) / H, dx = Math.sin(T * .9 + x * .01) * u * 1.5 * k * sway; c.strokeStyle = '#5f8f55'; c.lineWidth = u * 2.2; c.beginPath(); c.moveTo(x + dx, y); c.lineTo(x + dx, y - seg + u * .8); c.stroke(); c.strokeStyle = '#3f6a3a'; c.lineWidth = u * .5; c.beginPath(); c.moveTo(x + dx - u * 1.3, y - seg + u * .4); c.lineTo(x + dx + u * 1.3, y - seg + u * .4); c.stroke();
+    if (Math.round(y / seg) % 3 === 0) { c.fillStyle = '#7fae62'; [-1, 1].forEach(sd => { c.beginPath(); c.moveTo(x + dx, y - seg); c.quadraticCurveTo(x + dx + sd * u * 5, y - seg - u * 3, x + dx + sd * u * 9, y - seg + u * .5); c.quadraticCurveTo(x + dx + sd * u * 4, y - seg - u * .5, x + dx, y - seg); c.fill(); }); } } }
+function panda(sz, n) {                       // feet at the origin. A bell of pasted paper on two thin legs, like a shelf figure
+  c.save(); c.rotate(Math.sin(T * 1.1 + n * 1.7) * .05); c.lineCap = 'round'; c.lineJoin = 'round';
+  c.fillStyle = '#5a7a4a'; [-1, 1].forEach(sd => { c.beginPath(); c.ellipse(sd * sz * .13, 0, sz * .11, sz * .035, 0, 0, TAU); c.fill(); }); c.strokeStyle = '#1c1b19'; c.lineWidth = sz * .035; [-1, 1].forEach(sd => { c.beginPath(); c.moveTo(sd * sz * .13, -sz * .27); c.lineTo(sd * sz * .13, 0); c.stroke(); });
+  const bell = () => { c.beginPath(); c.moveTo(-sz * .15, -sz * .76); c.quadraticCurveTo(-sz * .36, -sz * .62, -sz * .34, -sz * .26); c.lineTo(sz * .34, -sz * .26); c.quadraticCurveTo(sz * .36, -sz * .62, sz * .15, -sz * .76); c.closePath(); };
+  c.fillStyle = '#efe9d8'; bell(); c.fill(); c.save(); bell(); c.clip(); c.fillStyle = '#1c1b19'; c.fillRect(-sz * .4, -sz * .68, sz * .8, sz * .15); c.fillStyle = '#8fc9c0'; c.fillRect(-sz * .4, -sz * .42, sz * .8, sz * .05); c.fillStyle = '#d9a441'; c.fillRect(-sz * .4, -sz * .34, sz * .8, sz * .03);
+  c.strokeStyle = '#efe9d8'; c.lineWidth = sz * .012; for (let i = 0; i < 9; i++) { c.beginPath(); c.moveTo(-sz * .32 + i * sz * .08, -sz * .65); c.lineTo(-sz * .29 + i * sz * .08, -sz * .57); c.stroke(); } c.restore();
+  c.strokeStyle = '#1c1b19'; c.lineWidth = sz * .018; c.setLineDash([sz * .03, sz * .025]); bell(); c.stroke(); c.setLineDash([]);
+  c.fillStyle = '#1c1b19'; [-1, 1].forEach(sd => { c.beginPath(); c.arc(sd * sz * .13, -sz * 1.03, sz * .06, 0, TAU); c.fill(); }); c.fillStyle = '#efe9d8'; c.beginPath(); c.arc(0, -sz * .9, sz * .17, 0, TAU); c.fill(); c.lineWidth = sz * .014; c.stroke();
+  c.fillStyle = '#1c1b19'; [-1, 1].forEach(sd => { c.beginPath(); c.ellipse(sd * sz * .07, -sz * .92, sz * .045, sz * .06, sd * .5, 0, TAU); c.fill(); }); c.fillStyle = '#efe9d8'; [-1, 1].forEach(sd => { c.beginPath(); c.arc(sd * sz * .07, -sz * .925, sz * .014, 0, TAU); c.fill(); });
+  c.fillStyle = '#1c1b19'; c.beginPath(); c.arc(0, -sz * .86, sz * .02, 0, TAU); c.fill(); c.lineWidth = sz * .012; c.beginPath(); c.arc(0, -sz * .85, sz * .05, .3, Math.PI - .3); c.stroke();
+  if (n % 2) { c.fillStyle = '#2b2a55'; c.beginPath(); c.moveTo(-sz * .08, -sz * 1.05); c.lineTo(sz * .02, -sz * 1.32); c.lineTo(sz * .1, -sz * 1.04); c.fill(); c.fillStyle = '#efe9d8'; [[0, -1.12], [.03, -1.2], [-.03, -1.08]].forEach(([x, y]) => { c.beginPath(); c.arc(sz * x, sz * y, sz * .012, 0, TAU); c.fill(); }); }   // every other one wears the party hat
+  c.strokeStyle = '#5f8f55'; c.lineWidth = sz * .045; c.beginPath(); c.moveTo(sz * .3, -sz * .3); c.lineTo(sz * .37, -sz * 1.1); c.stroke(); c.fillStyle = '#7fae62'; c.beginPath(); c.ellipse(sz * .44, -sz * 1.02, sz * .1, sz * .03, -.5, 0, TAU); c.fill(); c.beginPath(); c.ellipse(sz * .29, -sz * .82, sz * .09, sz * .028, .6, 0, TAU); c.fill();
+  c.restore();
+}
+function mineHealed(wy, bed) {
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#cfe3dc'); g.addColorStop(1, '#efe4c6'); c.fillStyle = g; c.fillRect(0, 0, W, H); bandsAcross(['#9fd0c6', '#e2c98b', '#86b49a', '#d9a441'], .45, 1.6);
+  c.fillStyle = '#f6edc9'; c.beginPath(); c.arc(W * .8, H * .2, u * 8, 0, TAU); c.fill();
+  c.save(); c.translate(W * .6, H * .14); c.rotate(-.05); c.fillStyle = '#e7d7ae'; c.fillRect(0, 0, u * 20, u * 15); c.strokeStyle = '#6a5a3c'; c.lineWidth = u * .16; for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) { c.beginPath(); c.moveTo(u, u * (2 + r * 7 + i)); c.lineTo(u * 19, u * (2 + r * 7 + i)); c.stroke(); }
+  c.fillStyle = '#3a2f22'; for (let i = 0; i < 12; i++) { c.beginPath(); c.ellipse(u * (2 + i * 1.45), u * (2.5 + (i * 7 % 5) + (i % 2) * 7), u * .5, u * .36, -.4, 0, TAU); c.fill(); } c.restore();                                                     // a scrap of music
+  ['#7f8fb0', '#9a958c', '#b5553c'].forEach((col, i) => { const x = W * .86, y = H * (.3 + i * .065); c.fillStyle = '#efe4c6'; c.fillRect(x, y, u * 7, u * 8); c.fillStyle = col; c.fillRect(x + u, y + u, u * 5, u * 6); c.fillStyle = '#efe4c6'; for (let k = 0; k < 6; k++) { c.beginPath(); c.arc(x + u * (.6 + k * 1.16), y, u * .35, 0, TAU); c.arc(x + u * (.6 + k * 1.16), y + u * 8, u * .35, 0, TAU); c.fill(); } });   // three stamps
+  [.05, .12, .9, .96, .72, .81].forEach((fx, i) => bamboo(W * fx, 1 + (i % 2)));
+  const gy = Math.min(bed, H * .79); c.fillStyle = '#86b49a'; c.fillRect(0, gy, W, H); c.fillStyle = '#d9a44166'; c.fillRect(0, gy, W, u * 1.4);   // the grove floor sits above the step strip so the pandas are seen
+  CRE.slice(-9).forEach((q, i) => { c.save(); c.translate(W * ((q.n * .29 + .1) % .84 + .08), gy + u * (2 + (q.n % 2) * 2.5)); if (q.n % 3 === 0) c.scale(-1, 1); panda(u * (15 + (q.n % 3) * 2), q.n); c.restore(); });
+}
+function canary(x, y, sz, hs, ps) {           // x, y: where the crate stands. The reading is its posture.
+  const perk = clamp(hs * 1.3 + ps * .5), sing = st === 'play' ? clamp(1 - (T - G.fireAt) / 1.2) : 0, lift = ease(clamp((hs - .5) / .3)), droop = 1 - perk;
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.fillStyle = '#8a6a44'; c.fillRect(x - sz * .5, y - sz * .34, sz, sz * .34); c.strokeStyle = '#5c4630'; c.lineWidth = sz * .02; c.strokeRect(x - sz * .5, y - sz * .34, sz, sz * .34); c.beginPath(); c.moveTo(x - sz * .5, y - sz * .17); c.lineTo(x + sz * .5, y - sz * .17); c.stroke();
+  c.fillStyle = '#2f6f72'; c.font = `800 ${sz * .09}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText('No. 1', x, y - sz * .05);
+  c.save(); c.translate(x, y - sz * .3); c.rotate(droop * .3); const stitch = () => { c.strokeStyle = '#1c1b19'; c.lineWidth = sz * .018; c.setLineDash([sz * .035, sz * .03]); c.stroke(); c.setLineDash([]); };
+  c.fillStyle = '#f0cf45'; c.beginPath(); [[-.27, 0], [-.31, -.3], [-.17, -.5], [.17, -.5], [.31, -.3], [.27, 0]].forEach(([px, py], i) => i ? c.lineTo(px * sz, py * sz) : c.moveTo(px * sz, py * sz)); c.closePath(); c.fill(); stitch();
+  c.fillStyle = '#f7e07a'; c.beginPath(); c.moveTo(-sz * .17, -sz * .5); c.lineTo(0, -sz * .22); c.lineTo(sz * .17, -sz * .5); c.fill();
+  c.fillStyle = '#1c1b19'; c.font = `800 ${sz * .068}px ui-rounded,system-ui,sans-serif`; c.fillText('TEST SUBJECT', 0, -sz * .1);
+  if (sing > 0) { c.strokeStyle = '#f0cf45'; c.lineWidth = sz * .05; [-1, 1].forEach(sd => { c.beginPath(); c.moveTo(sd * sz * .28, -sz * .3); c.lineTo(sd * sz * (.4 + sing * .1), -sz * (.4 + Math.sin(T * 30) * .06 * sing)); c.stroke(); }); }
+  c.translate(0, -sz * (.68 - droop * .08)); c.rotate(droop * .35);
+  c.fillStyle = '#f0cf45'; c.beginPath(); for (let i = 0; i < 7; i++) { const a = i / 7 * TAU - Math.PI / 2, r = sz * (i % 2 ? .21 : .2); i ? c.lineTo(Math.cos(a) * r, Math.sin(a) * r) : c.moveTo(Math.cos(a) * r, Math.sin(a) * r); } c.closePath(); c.fill(); stitch();
+  c.strokeStyle = '#1c1b19'; c.lineWidth = sz * .02; c.beginPath(); c.moveTo(0, -sz * .2); c.lineTo(sz * .03, -sz * .27); c.stroke();
+  c.fillStyle = '#3a2a1c'; [-1, 1].forEach(sd => { c.beginPath(); c.arc(sd * sz * .08, -sz * .03, sz * .045, 0, TAU); c.fill(); }); if (perk < .4) { c.fillStyle = '#f0cf45'; c.fillRect(-sz * .14, -sz * .09, sz * .28, sz * .06 * (1 - perk / .4) + sz * .01); }
+  c.fillStyle = '#e08a3c'; c.beginPath(); c.moveTo(-sz * .035, sz * .04); c.lineTo(sz * .035, sz * .04); c.lineTo(0, sz * (.1 + sing * .04)); c.fill(); if (sing > 0) { c.beginPath(); c.moveTo(-sz * .03, sz * .13); c.lineTo(sz * .03, sz * .13); c.lineTo(0, sz * .08); c.fill(); }
+  if (perk > .6) { c.strokeStyle = '#1c1b19'; c.lineWidth = sz * .016; c.beginPath(); c.arc(0, sz * .07, sz * .09, .5, Math.PI - .5); c.stroke(); }
+  c.restore();
+  if (sing > 0) { c.fillStyle = '#f6f0e0'; c.font = `${sz * .2}px serif`; for (let i = 0; i < 3; i++) { c.globalAlpha = sing; c.fillText('♪', x + sz * (.35 + i * .16), y - sz * (1.0 + (1 - sing) * .5 + i * .14)); } c.globalAlpha = 1; }
+  const gy = y - sz * .34 - lift * sz * 1.1; c.globalAlpha = 1 - lift * .85; c.fillStyle = '#bfe6e02e'; c.strokeStyle = '#dff3f0'; c.lineWidth = sz * .022;                       // the glass bell, lifting off as the air comes good
+  c.beginPath(); c.moveTo(x - sz * .44, gy); c.lineTo(x - sz * .44, gy - sz * .62); c.bezierCurveTo(x - sz * .44, gy - sz * 1.05, x - sz * .1, gy - sz * 1.1, x - sz * .08, gy - sz * 1.3); c.lineTo(x + sz * .08, gy - sz * 1.3); c.bezierCurveTo(x + sz * .1, gy - sz * 1.1, x + sz * .44, gy - sz * 1.05, x + sz * .44, gy - sz * .62); c.lineTo(x + sz * .44, gy); c.fill(); c.stroke();
+  c.fillStyle = '#dff3f0'; [[-.3, -.4], [.28, -.7], [-.2, -.85], [.1, -.3], [.33, -.25]].forEach(([px, py]) => { c.beginPath(); c.arc(x + sz * px, gy + sz * py, sz * .012, 0, TAU); c.fill(); }); c.beginPath(); c.arc(x - sz * .26, gy - sz * .62, sz * .1, Math.PI, Math.PI * 1.45); c.stroke(); c.globalAlpha = 1;
+}
 const SCENES = {}; IDS.forEach(id => { SCENES[id] = sceneBody; });
 
 /* the creek on the home screen: everything finished so far lives here */
@@ -2634,6 +2708,7 @@ function selfTest() {   // the invariants, exercised. Open the page with ?selfte
   ok('angle of perpendicular directions is 90', Math.abs(angle({ x: 1, y: 0 }, { x: 0, y: 1 }) - 90) < 1e-6);
   const tr = {}; track(tr, 5, .02); ok('a resting value reads as zero movement', Math.abs(track(tr, 5, .02)) < 1e-9 && track(tr, 7, .02) > 1.9);
   const pl = PLACE; PLACE = 'leg'; ok('on the leg, each exercise is either read by tilt or led by voice', IDS.every(id => !!TAMP[id] !== isTimed(id) || EX[id].sig === 'timer')); PLACE = pl;
+  ok('the level is one of the two that exist', WORLD === 'creek' || WORLD === 'mine');
   ok('I4 mended-water fraction is a fraction', baseHealth() >= 0 && baseHealth() <= 1);
   const pre = document.createElement('pre'); pre.id = 'selftest'; pre.style.cssText = 'position:fixed;inset:0;margin:0;padding:16px;overflow:auto;background:#0e2226;color:#f6f0e0;font:14px/1.5 ui-monospace,monospace;z-index:9'; pre.textContent = out.join('\n') + '\n\n' + (out.some(l => l.startsWith('FAIL')) ? 'SOME CHECKS FAILED' : 'ALL ' + out.length + ' CHECKS PASSED'); document.body.appendChild(pre);
   window.__selftest = out;
@@ -2642,8 +2717,10 @@ if (Q.has('selftest')) selfTest();
 if (Q.get('g') && EX[Q.get('g')]) begin([Q.get('g')]);
 else if (!Q.has('notitle')) showTitle();
 $('big').onclick = tvStart;
+function paintLevel() { document.querySelectorAll('#lv button').forEach(b => b.classList.toggle('on', b.dataset.w === WORLD)); }
+document.querySelectorAll('#lv button').forEach(b => b.onclick = () => { WORLD = b.dataset.w; S.world = WORLD; save(); paintLevel(); }); paintLevel();
 if (Q.get('join')) { $('go').textContent = 'JOIN'; $('go').onclick = sensorStart; $('big').parentNode.style.display = 'none'; }   // a phone that scanned the code: one button
-window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, diag: DIAG, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
+window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, get world() { return WORLD; }, diag: DIAG, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
 if (SIM) { const real = say; window.__say = t => { if (__riffle.said.length >= 400) __riffle.said.shift(); __riffle.said.push(t); }; }
 </script>
 </body>
