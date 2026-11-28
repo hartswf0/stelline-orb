@@ -29,6 +29,8 @@ html,body{margin:0;height:100%;background:var(--deep);color:var(--cream);overflo
 @media (orientation:landscape) and (max-height:520px){#place{flex-direction:row;flex-wrap:wrap}#place h2{width:100%}.pc{width:min(31vw,300px);grid-template-columns:1fr;text-align:center}.pc canvas{margin:0 auto;width:84px;height:84px}}
 #skip{position:fixed;right:max(10px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));width:56px;height:56px;border-radius:50%;border:0;background:#0e2226cc;color:var(--cream);display:grid;place-items:center;cursor:pointer}
 #skip svg{width:26px;height:26px}
+#plus{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(104px,env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:2px solid #f6f0e0aa;background:#0e2226cc;color:var(--cream);font-family:inherit;font-weight:800;font-size:22px;cursor:pointer}
+#plus[hidden]{display:none}
 #lv{display:flex;gap:8px;background:#0e2226b0;border-radius:30px;padding:5px}
 #lv button{border:0;border-radius:24px;background:transparent;color:var(--cream);font-family:inherit;font-weight:800;font-size:14px;letter-spacing:.1em;padding:11px 16px;cursor:pointer}
 #lv button.on{background:var(--amber);color:var(--ink)}
@@ -107,6 +109,7 @@ h1 svg{width:1.3em;height:1.3em}
   <button class="pc" data-p="prop"><canvas></canvas><div><b>PROPPED UP</b><span>Lean it up, 3 big steps away. Arms and voice run it. No touching.</span></div></button>
   <button class="pc" data-p="help"><canvas></canvas><div><b>SOMEONE HOLDS IT</b><span>They point the back camera at you and tap for you.</span></div></button>
 </div>
+<button id="plus" hidden aria-label="Count one by hand">+1</button>
 <button id="skip" hidden aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l9-7zM13 5v14l9-7z"/></svg></button>
 <div id="setup" hidden></div>
 <button id="x" hidden aria-label="Stop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
@@ -1489,6 +1492,9 @@ const QUIP = Object.freeze({
   drop: ['I said hold. That was a visit.', 'Hold means hold.', 'Too quick. Again, slower.'],
   done: ['Done. The creek thanks you. I remain neutral.', 'Set finished. Nobody is more shocked than the canary.', 'That is the set. Go tell someone it was harder than it was.'],
   end: ['Session over. You may go back to complaining.'],
+  zero: ['Zero. Start from there.', 'Reset. No excuses now.', 'Zeroed. Try again, properly.'],
+  auto: ['Not reading you. Leg down. I am starting over.', 'Lost the plot. Leg down. Resetting.'],
+  hand: ['Counted by hand. I saw nothing.', 'On your word, then.'],
   safe: 'If it hurts, stop. That one is not a joke.',
 });
 const QI = {};
@@ -1846,7 +1852,7 @@ async function next(keepVoice) {
   if (id === 'free' && sessDone) keepVoice = true;
   if (AUTO && !Q.get('world')) WORLD = sessDone % 2 ? 'mine' : 'creek';   // level 1, then level 2, then level 1
   newGame(id); home.hidden = true; xBtn.hidden = false; audio(); ambient(true); music(true); wake();
-  if (id === 'free' && sessDone) say('Again, when you are ready.'); else say(PLACE === 'leg' ? (id === 'free' ? '' : VO[id][0] + '. ') + (isTimed(id) ? 'Follow my voice.' : 'Phone flat on your thigh. Now.') : id === 'free' ? 'Put the phone where it can see you.' : `${VO[id][0]}. ${VO[id][1]}.`, !keepVoice);
+  if (id === 'free' && sessDone) say('Again, when you are ready.'); else say(PLACE === 'leg' ? (id === 'free' ? '' : VO[id][0] + '. ') + (isTimed(id) ? 'Follow my voice.' : 'Phone flat on your thigh. Leg down. Tap the screen.') : id === 'free' ? 'Put the phone where it can see you.' : `${VO[id][0]}. ${VO[id][1]}.`, !keepVoice);
   TILT.base = null;
   if (camOn && camFace !== (PLACE === 'help' ? 'back' : 'front')) stopCam();
   if (PLACE === 'leg' && !SIM && !TILT.on && !(await tiltStart())) { PLACE = 'prop'; say('This phone will not share its motion. Prop it up instead.'); }
@@ -1865,7 +1871,7 @@ function rep() {
   G.n++; G.cue = 0; SFX.plink(G.n - 1); buzz(70); G.nags = 0; say(G.n + '. ' + quip('rep'), true); if (G.n >= reps()) G.end = T + 1.6; }
 function finish() { const whole = G.n >= reps(); logReps(G.id, G.n, whole); sessDone++; st = 'done'; G.doneAt = T; if (whole) { SFX.win(); say(quip('done'), true); } else say(G.n ? 'Saved. Rest now.' : 'Resting.', true); }
 xBtn.onclick = () => { if (SENSOR) { netLeave(); location.href = location.pathname; return; } if (st === 'tv') { netLeave(); try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } return showTitle(); } if (st === 'howto') { S.seenIntro = true; save(); } if (st === 'play' && G.n) logReps(G.id, G.n, false); queue = []; try { speechSynthesis.cancel(); } catch (e) { note('sync', e); } goHome(); };
-cv.addEventListener('pointerdown', () => { if (st === 'done' && T - G.doneAt > .6) next(); else if (st === 'howto' && HW.t > .4) howNext(); else if (st === 'show' && G.showT > .5) { if (G.showT < SHOW_A) G.showT = SHOW_A; else if (G.showT < SHOW_C) G.showT = SHOW_C; else { st = 'intro'; G.sd = 0; G.hold = 0; } } });
+cv.addEventListener('pointerdown', () => { if (touchZero()) return; if (st === 'done' && T - G.doneAt > .6) next(); else if (st === 'howto' && HW.t > .4) howNext(); else if (st === 'show' && G.showT > .5) { if (G.showT < SHOW_A) G.showT = SHOW_A; else if (G.showT < SHOW_C) G.showT = SHOW_C; else { st = 'intro'; G.sd = 0; G.hold = 0; } } });
 
 function repStep(m, s, dt, need) {   // I1. Returns true exactly once per excursion.
   if (m.rs === 'ret') { if (s < REP_RETURN) m.rs = 'ready'; return false; }      // must come back to rest first
@@ -1874,6 +1880,30 @@ function repStep(m, s, dt, need) {   // I1. Returns true exactly once per excurs
   m.hold = 0; m.rs = 'ret'; return true;
 }
 function addCreature(list, k, n) { if (list.length >= CRE_MAX) list.shift(); list.push({ k, n }); }   // I5
+/* ---------- re-zeroing is routine ----------
+   A sensor's idea of "at rest" drifts: the phone slides, the player shifts, the camera loses the body. So zero is not
+   set once and trusted. It is set by a tap at the start of every set, by a tap at any time after that, and by the
+   program itself when the signal has sat between rest and target for too long. When none of that helps, +1 counts
+   a rep by hand. zero() is the single place where "at rest" is redefined. */
+function zero(spoken) {
+  TILT.base = TILT.g ? TILT.g.slice() : null; G.tr = [{}, {}]; G.fr = {}; roi = null;        // forget where rest was, for every kind of sensor
+  G.hold = 0; G.rs = 'ready'; G.sd = 0; G.hp = 0; G.stuck = 0; G.zeroAt = T; buzz(30); plip(600, .12);
+  if (spoken) say(quip('zero'), true);
+}
+function touchZero() {                        // a tap on the picture. Returns true when the tap was used for this.
+  if (st === 'tv') { zero(false); return true; }
+  if (PLACE === 'prop' || isTimed(G.id)) return false;                                      // a propped phone is out of reach; a paced exercise has no zero
+  if (st === 'intro') { zero(false); G.seen = 9; return true; }                              // the tap that starts a set is the tap that zeroes it
+  if (st === 'play') { zero(!SENSOR); return true; }
+  return false;
+}
+function zeroHint(y) {                        // said on screen all the time, so re-zeroing is expected rather than discovered
+  if (PLACE === 'prop' || (st !== 'tv' && isTimed(G.id))) return;
+  const k = T - (G.zeroAt ?? -9), stuck = (G.stuck || 0) > 3.5, txt = k < 1.2 ? 'ZERO SET' : stuck ? 'NOT COUNTING?  LEG DOWN, TAP THE SCREEN' : 'TAP THE SCREEN TO RESET ZERO', fs = Math.min(W * .86 / txt.length * 1.75, u * 3.8);
+  c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; const tw = c.measureText(txt).width;
+  c.fillStyle = k < 1.2 ? '#7ee081' : stuck ? `rgba(242,184,75,${.75 + .25 * Math.sin(T * 7)})` : '#0e2226cc'; c.beginPath(); c.roundRect(W / 2 - tw / 2 - fs, y - fs * 1.15, tw + fs * 2, fs * 1.7, fs * .85); c.fill();
+  c.fillStyle = k < 1.2 || stuck ? C.ink : '#f6f0e0cc'; c.fillText(txt, W / 2, y);
+}
 function fire(side) {   // one rep: rings leave the working limb, something comes back to the creek
   G.side = side || 0; G.fireAt = T; G.idle = 0;
   creN++; addCreature(CRE, KIND[G.id] ?? creN % 4, creN); G.fx.push({ k: 'ring', x: ACT.x, ex: ACT.x, ey: ACT.y, t: 0 }); if (WORLD === 'mine') chirp(); else SFX.splash();
@@ -1891,7 +1921,7 @@ function update(dt) {
   if (st === 'intro') {
     const timed = isTimed(G.id);
     if (timed) G.seen += dt * .4;
-    else if (seen(G.id)) { signal(dt); G.seen += dt; }                    // the resting pose is measured while the ring fills
+    else if (seen(G.id)) { signal(dt); G.seen += dt * (PLACE === 'leg' && !SIM ? .2 : 1); }   // on the leg a tap starts the set; with no tap it starts itself after eight seconds                    // the resting pose is measured while the ring fills
     else G.seen = Math.max(0, G.seen - dt * 2);
     if (!timed && PLACE !== 'leg') {   // say what to change as soon as it changes, and tick like a parking sensor: slow when lost, fast when close, steady when read
       const code = framing(); if (code !== G.code) { G.code = code; G.codeT = 0; } else G.codeT = (G.codeT || 0) + dt;
@@ -1916,6 +1946,8 @@ function update(dt) {
         const was = G.rs; if (repStep(G, r.s, dt, e.hold)) fire(r.side);
         if (was === 'ret' && G.rs === 'ready') G.retAt = T;
         if (G.rs === 'ret' || G.hold === 0) { if (G.rs === 'ready' && (G.hp || 0) > e.hold * .4 && T - (G.dropAt || -9) > 6) { G.dropAt = T; say(quip('drop'), true); } G.hp = 0; } else G.hp = Math.max(G.hp || 0, G.hold);   // let go before the hold was done
+        G.stuck = (G.rs === 'ready' ? r.s > .35 && r.s < 1 : r.s >= REP_RETURN) ? (G.stuck || 0) + dt : 0;                 // sitting between rest and target, or never coming back to rest
+        if (G.stuck > (G.rs === 'ready' ? 7 : 10)) { zero(false); say(quip('auto'), true); }                         // the program re-zeroes itself rather than stay stuck
         const sn = stepNow(); if (sn !== G.stp) { G.stp = sn; if (G.n < 2 && sn < 2 && G.vs !== G.n * 2 + sn) { G.vs = G.n * 2 + sn; say(sentence((VERB[G.id] || VERB.free)[sn]) + '.'); } }
         if ((G.cue += dt) > 9 && (G.nags | 0) < QUIP.nag.length) { G.cue = 0; const ln = QUIP.nag[G.nags | 0]; G.nags = (G.nags | 0) + 1; G.q = { t: ln, at: T }; say(ln); }          // a quiet spell gets the instruction again, never a penalty
       }
@@ -2521,12 +2553,13 @@ function legCard() {   // the phone goes flat on the thigh; the ring fills while
   DW = 1.9; demo('march', cx, cy, z, 0); DW = 1;
   c.save(); c.translate(cx + z * .04, cy - z * .27); c.rotate(-.02); c.fillStyle = '#0e2226'; c.strokeStyle = C.amber; c.lineWidth = z * .025; c.beginPath(); c.roundRect(-z * .15, -z * .035, z * .3, z * .07, z * .02); c.fill(); c.stroke(); c.restore();
   ring(cx, H * .16, u * 7, G.seen / 1.6, '#7ee081');
-  const fs = Math.min(W * .058, u * 6.4); c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; [['PHONE FLAT ON YOUR THIGH.', C.cream], ['NOW.', C.amber]].forEach(([ln, col], i) => { const y = H * .82 + i * fs * 1.25; c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(ln, cx, y); c.fillStyle = col; c.fillText(ln, cx, y); });
+  const fs = Math.min(W * .058, u * 6.4); c.font = `800 ${fs}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.lineJoin = 'round'; [['LEG DOWN. PHONE ON THIGH.', C.cream], ['TAP THE SCREEN.', C.amber]].forEach(([ln, col], i) => { const y = H * .82 + i * fs * 1.25; c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(ln, cx, y); c.fillStyle = col; c.fillText(ln, cx, y); });
 }
 function paintPlace() { document.querySelectorAll('.pc').forEach(b => { const k = b.querySelector('canvas'), z = 208; k.width = k.height = z; const real = c; c = k.getContext('2d'); b.classList.toggle('on', b.dataset.p === PLACE); placePic(b.dataset.p, z); c = real; }); }
 let placeCb = null;
 function openPlace(cb) { placeCb = cb; paintPlace(); $('title').hidden = true; $('place').hidden = false; }
 document.querySelectorAll('.pc').forEach(b => b.onclick = async () => { S.place = PLACE = b.dataset.p; save(); $('place').hidden = true; audio(); if (PLACE === 'leg' && !SIM) { if (!(await tiltStart())) { PLACE = 'prop'; say('This phone will not share its motion. Prop it up instead.'); } } const cb = placeCb; placeCb = null; cb && cb(); });
+$('plus').onclick = () => { if (st !== 'play' || G.end) return; fire(0); G.q = { t: quip('hand'), at: T }; };   // when it will not count: count it yourself
 $('skip').onclick = () => { if (st === 'show') { st = 'intro'; G.sd = 0; G.hold = 0; } else if (st === 'play' || st === 'intro') { if (G.n) logReps(G.id, G.n, false); next(true); } else if (st === 'done') next(); };
 function cmdRing() { // a held command fills a ring big enough to read from across the room
   if (!CMD.k || CMD.latch || CMD.t < .2) return; const r = u * 20, go = CMD.k === 'go';
@@ -2558,7 +2591,7 @@ function draw() {
       [0, W - bw].forEach(x => { c.fillStyle = '#0e222688'; c.fillRect(x, y0, bw, bh); c.fillStyle = on ? '#7ee081' : C.amber; c.fillRect(x, y0 + bh * (1 - s), bw, bh * s); c.fillStyle = C.cream; c.fillRect(x, y0 - u * .8, bw, u * .8); });
       c.font = `700 ${u * 17}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'top'; c.lineWidth = u * 1.6; c.strokeStyle = '#0e2226cc'; c.lineJoin = 'round'; c.strokeText(G.n, W / 2, Math.max(10, u * 3)); c.fillStyle = C.cream; c.fillText(G.n, W / 2, Math.max(10, u * 3)); c.textBaseline = 'alphabetic'; stepStrip();
     }
-    pebbles(H - Math.max(u * 6, 26)); cmdRing(); return;
+    pebbles(H - Math.max(u * 6, 26)); zeroHint(H - Math.max(u * 6, 26) - Math.max(u * 6.5, 30)); cmdRing(); return;
   }
   if (st === 'done') {
     c.fillStyle = '#0e222699'; c.fillRect(0, 0, W, H); const el = T - G.doneAt, cy = H * .32, r = u * 15, k = ease(clamp(el / .5));
@@ -2597,7 +2630,7 @@ const cleanName = t => String(t || '').replace(/[^A-Za-z0-9 ]/g, '').trim().slic
 async function sensorStart() {
   $('title').hidden = true; audio(); wake(); AUTO = false; myName = cleanName($('nm').value);
   PLACE = SIM || await tiltStart() ? 'leg' : 'prop';                                     // asked for inside the tap
-  say(PLACE === 'leg' ? 'Phone flat on your thigh. Watch the big screen.' : 'Lean the phone up, three big steps away. Watch the big screen.');
+  say(PLACE === 'leg' ? 'Phone flat on your thigh. Leg down. Tap your screen.' : 'Lean the phone up, three big steps away. Watch the big screen.');
   SENSOR = true; newGame('free'); st = 'load'; xBtn.hidden = false;
   netJoin(Q.get('join'), 'PHONE').then(() => netPoll((from, m) => { if (m.type !== 'tv') return; if (m.num && m.num[NET.id] != null) myNum = m.num[NET.id]; if (m.rank && m.rank[NET.id] != null) myRank = m.rank[NET.id]; }, 1500)).catch(e => note('join', e));
   if (PLACE === 'prop' && !SIM) { try { await Promise.all([startCam(), loadPose()]); } catch (e) { NET.cam = 'fail'; note('camera', e); } }
@@ -2608,7 +2641,7 @@ function sensorScreen() {   // a joined phone shows three things: the order, you
   const col = PCOL[Math.max(0, myNum) % PCOL.length], bad = NET.cam === 'fail' ? 'CAMERA NEEDED' : NET.state === 'fail' ? 'NO CONNECTION' : '', f = px => `800 ${px}px ui-rounded,system-ui,sans-serif`;
   if (PLACE === 'prop') coach(st === 'play', 'WATCH THE BIG SCREEN'); else if (st === 'intro') legCard(); else { c.fillStyle = '#0e2226'; c.fillRect(0, 0, W, H); const s = clamp(G.sd); c.fillStyle = G.hold > 0 ? '#7ee081' : col; c.globalAlpha = .28; c.fillRect(0, H * (1 - s), W, H * s); c.globalAlpha = 1; stepStrip(); }
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
-  if (st === 'play' && PLACE === 'leg') { c.font = f(u * 34); c.fillStyle = C.cream; c.fillText(G.n, W / 2, H * .62); }
+  if (st === 'play' && PLACE === 'leg') { c.font = f(u * 34); c.fillStyle = C.cream; c.fillText(G.n, W / 2, H * .62); zeroHint(H * .76); }
   const tag = bad || (myNum >= 0 ? (myName || 'PLAYER ' + (myNum + 1)) + (myRank ? '   ' + ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][myRank - 1] : '') : 'JOINING'), fs = Math.min(W * .085, u * 8.5, W * 1.5 / tag.length);
   c.font = f(fs); c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(tag, W / 2, H - fs); c.fillStyle = bad ? C.red : col; c.fillText(tag, W / 2, H - fs);
 }
@@ -2677,6 +2710,7 @@ function sceneTV() {
     const lines = ['1  CAST THIS PHONE TO THE TV', '2  EVERYONE SCANS THE CODE', '3  PHONES FLAT ON THIGHS', `4  FIRST TO ${TV.goal} LIFTS WINS`], px = Math.min(u * 3.6, W * .04); c.font = f(px); c.textAlign = 'center'; lines.forEach((ln, i) => { c.lineWidth = px * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); c.fillStyle = C.cream; c.fillText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); }); }
   else { const q = Math.min(W, H) * .15; drawQR(W - q - u * 2, H - q - u * 2, q); }
   if (NET.state === 'fail') out('NO CONNECTION', W / 2, H * .985, u * 3.6, C.red);
+  if (!alone) zeroHint(H * .975);
 }
 
 /* ---------- loop ---------- */
@@ -2687,7 +2721,7 @@ function frame(now) {
     if (camOn || SIM) { if (st !== 'load') detect(now); hands(now); }
     const how3 = st === 'howto' && HW.i === 5, b = st === 'tv' ? 1 - Math.exp(-TV.total / (14 * Math.max(1, tvPlayers().length))) : how3 ? clamp(HW.t / 4) : st === 'howto' ? 0 : Q.get('health') != null ? +Q.get('health') : baseHealth(), part = st === 'home' || st === 'howto' || st === 'title' ? 0 : clamp((sessDone + (st === 'done' ? 0 : clamp(G.px / reps()))) / sessTotal);
     HEALTH += (b + (1 - b) * .75 * part - HEALTH) * (1 - Math.exp(-dt * (how3 ? 6 : 1.5))); PUSH = (st === 'play' || st === 'show') && G.lost < 1 ? clamp(G.sd, 0, 1) : 0;
-    update(dt); draw(); soundFrame(dt); $('skip').hidden = !(PLACE !== 'prop' && !SENSOR && (st === 'show' || st === 'intro' || st === 'play' || st === 'done'));
+    update(dt); draw(); soundFrame(dt); $('plus').hidden = !(st === 'play' && PLACE !== 'prop' && !SENSOR); $('skip').hidden = !(PLACE !== 'prop' && !SENSOR && (st === 'show' || st === 'intro' || st === 'play' || st === 'done'));
   } catch (e) { console.error(e); }      // one bad frame must not stop the session
   requestAnimationFrame(frame);
 }
@@ -2764,6 +2798,8 @@ function selfTest() {   // the invariants, exercised. Open the page with ?selfte
   ok('every kind of remark has at least one line', ['go', 'rep', 'rep_creek', 'rep_mine', 'nag', 'drop', 'done', 'end'].every(k => QUIP[k].length > 0) && QUIP.safe.length > 0);
   ok('names are cleaned and capped', cleanName('  <b>wendell the great</b> ') === 'BWENDELL T' && cleanName('') === '');
   ok('the room holds no more players than there are colours', (() => { const keep = [TV.pl, TV.order]; TV.pl = {}; TV.order = []; let added = 0; for (let i = 0; i < 20; i++) if (tvAdd('t' + i, 'T')) added++; TV.pl = keep[0]; TV.order = keep[1]; return added === PCOL.length; })());
+  ok('zero() puts the rep machine back at rest', (() => { G.hold = .4; G.rs = 'ret'; G.sd = .9; G.stuck = 5; zero(false); return G.hold === 0 && G.rs === 'ready' && G.sd === 0 && G.stuck === 0; })());
+  ok('after zero a full excursion still counts exactly once', (() => { const m = { rs: 'ret', hold: .3 }; Object.assign(m, { hold: 0, rs: 'ready' }); let n = 0; for (let i = 0; i < 100; i++) if (repStep(m, 1.2, .02, .5)) n++; return n === 1; })());
   ok('the level is one of the two that exist', WORLD === 'creek' || WORLD === 'mine');
   ok('I4 mended-water fraction is a fraction', baseHealth() >= 0 && baseHealth() <= 1);
   const pre = document.createElement('pre'); pre.id = 'selftest'; pre.style.cssText = 'position:fixed;inset:0;margin:0;padding:16px;overflow:auto;background:#0e2226;color:#f6f0e0;font:14px/1.5 ui-monospace,monospace;z-index:9'; pre.textContent = out.join('\n') + '\n\n' + (out.some(l => l.startsWith('FAIL')) ? 'SOME CHECKS FAILED' : 'ALL ' + out.length + ' CHECKS PASSED'); document.body.appendChild(pre);
