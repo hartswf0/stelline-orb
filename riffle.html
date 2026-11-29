@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#12343a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Riffle">
 <title>Riffle</title>
 <style>
 :root{--ink:#0e2226;--deep:#12343a;--cream:#f6f0e0;--amber:#f2b84b}
@@ -36,7 +40,7 @@ html,body{margin:0;height:100%;background:var(--deep);color:var(--cream);overflo
 #lv button.on{background:var(--amber);color:var(--ink)}
 #nm{width:min(70vw,260px);border:2px solid #f6f0e0aa;border-radius:30px;background:#0e2226cc;color:var(--cream);font-family:inherit;font-weight:800;font-size:20px;letter-spacing:.12em;text-align:center;text-transform:uppercase;padding:14px 10px}
 #nm[hidden]{display:none}
-#how,#mine,#big{border:0;background:#0e2226b0;color:var(--cream);font-family:inherit;font-weight:700;font-size:13px;line-height:1;letter-spacing:.12em;padding:13px 14px;border-radius:30px;cursor:pointer}
+#how,#mine,#big,#fs{border:0;background:#0e2226b0;color:var(--cream);font-family:inherit;font-weight:700;font-size:13px;line-height:1;letter-spacing:.12em;padding:13px 14px;border-radius:30px;cursor:pointer}
 h1{position:absolute;left:16px;top:max(12px,env(safe-area-inset-top));margin:0;font-size:20px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;display:flex;align-items:center;gap:.4em;color:var(--ink)}
 h1 svg{width:1.3em;height:1.3em}
 #envs{display:flex;gap:10px;background:#0e222699;border-radius:40px;padding:6px}
@@ -102,7 +106,7 @@ h1 svg{width:1.3em;height:1.3em}
     <button class="rb" id="all" style="order:1" aria-label="Play all"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.9l12.5-7.5a1 1 0 0 0 0-1.8L8.5 3.6A1 1 0 0 0 7 4.5z"/></svg></button>
   </div>
 </div>
-<div id="title" hidden><input id="nm" hidden maxlength="10" placeholder="YOUR NAME" autocomplete="off" aria-label="Your name"><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">PLAY TOGETHER</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">PHONE ELSEWHERE</button></div></div>
+<div id="title" hidden><input id="nm" hidden maxlength="10" placeholder="YOUR NAME" autocomplete="off" aria-label="Your name"><button id="go">START</button><div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button id="big" class="t2">PLAY TOGETHER</button><button id="mine" class="t2">MY EXERCISES</button><button id="how" class="t2">PHONE ELSEWHERE</button><button id="fs" class="t2">FULL SCREEN</button></div></div>
 <div id="place" hidden>
   <h2>WHERE IS THE PHONE?</h2>
   <button class="pc" data-p="leg"><canvas></canvas><div><b>ON MY LEG</b><span>Hold it flat on your thigh. It feels your leg move. You can see it and tap it.</span></div></button>
@@ -2133,7 +2137,7 @@ function boulder(x, y, rx, ry, k = 0, glow = 0) { c.fillStyle = ['#8a7a66', '#a3
    the circle for good, holding the movement swells it, and whatever the exercise brings back (trout, minnows,
    mayflies, crayfish, the bench beetles) is only alive inside it. Outside the circle the creek is still wrecked. */
 function sceneBody() {
-  const id = G.id, aid = id === 'free' ? (PLACE === 'leg' ? 'march' : 'abd') : id, z = Math.min(W * .4, H * .27), wy = H * .53, bed = H * .9, ax = W * .4, ay = wy + z * .05 - z * .44, hs = HEALTH, ps = PUSH;
+  const id = G.id, aid = id === 'free' ? (PLACE === 'leg' ? 'march' : 'abd') : id, land = W > H * 1.1, z = land ? Math.min(H * .34, W * .2) : Math.min(W * .4, H * .27), wy = H * (land ? .66 : .53), bed = H * (land ? .95 : .9), ax = W * (land ? .26 : .4), ay = wy + z * .05 - z * .44, hs = HEALTH, ps = PUSH;
   if (WORLD === 'mine') mineWrecked(wy, bed); else { HEALTH = hs * .4; PUSH = 0; creek(wy, bed); }
   const cx0 = ax + z * .3, R = u * 10 + Math.hypot(W, H) * .95 * ease(clamp(hs)) + ps * u * 10 + Math.sin(T * 2) * u * .6;
   c.save(); c.beginPath(); c.arc(cx0, wy, R, 0, TAU); c.clip(); if (WORLD === 'mine') mineHealed(wy, bed); else { HEALTH = 1; creek(wy, bed);
@@ -2427,16 +2431,16 @@ function stepNow() {   // 0 move, 1 hold, 2 return, 3 rest
   if (isTimed(G.id)) { const f = G.ph / (EX[G.id].sig === 'timer' ? EX[G.id].hold : 3.5); return f < .7 ? 0 : f < 1 ? 1 : f < 1.7 ? 2 : 3; }
   return G.hold > 0 ? 1 : G.rs === 'ret' ? 2 : G.sd > .15 ? 0 : 3;
 }
-function stepStrip() {   // the order of the moment, large enough to obey from across a room, with the latest remark under it
+function stepStrip(cx = W / 2, y = H * .25, mw = W) {   // the order of the moment, large enough to obey from across a room, with the latest remark under it
   const v = VERB[G.id] || VERB.free, sn = stepNow(), resting = sn === 3 && st === 'play' && G.n > 0 && T - (G.retAt || -9) < 2.5;
   const word = sn === 1 ? 'HOLD' : sn === 2 ? v[2] : resting ? 'REST' : v[0], col = sn === 1 ? '#7ee081' : resting ? C.cream : C.amber, waiting = sn === 3 && !resting;
-  const fs = Math.min(W * 1.45 / word.length, u * 17) * (waiting ? 1 + Math.sin(T * 6) * .04 : 1), y = H * .25, f = (px, w, it) => `${it ? 'italic ' : ''}${w} ${px}px ui-rounded,system-ui,sans-serif`;
+  const fs = Math.min(mw * 1.45 / word.length, u * 17) * (waiting ? 1 + Math.sin(T * 6) * .04 : 1), f = (px, w, it) => `${it ? 'italic ' : ''}${w} ${px}px ui-rounded,system-ui,sans-serif`;
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round'; c.font = f(fs, 900);
-  const tw = c.measureText(word).width; c.fillStyle = '#0e2226d8'; c.beginPath(); c.roundRect(W / 2 - tw / 2 - fs * .32, y - fs * .98, tw + fs * .64, fs * 1.3, fs * .28); c.fill(); c.fillStyle = col; c.fillText(word, W / 2, y);
+  const tw = c.measureText(word).width; c.fillStyle = '#0e2226d8'; c.beginPath(); c.roundRect(cx - tw / 2 - fs * .32, y - fs * .98, tw + fs * .64, fs * 1.3, fs * .28); c.fill(); c.fillStyle = col; c.fillText(word, cx, y);
   if (!G.q || T - G.q.at > 5 || st !== 'play') return;
-  const qs = Math.min(W * .05, u * 4.6), words = G.q.t.split(' '), lines = ['']; c.font = f(qs, 700, true);
-  words.forEach(w => { const cur = lines[lines.length - 1], nx = cur ? cur + ' ' + w : w; if (c.measureText(nx).width > W * .84 && cur) lines.push(w); else lines[lines.length - 1] = nx; });
-  c.globalAlpha = clamp((5 - (T - G.q.at)) * 2); lines.forEach((ln, i) => { const yy = y + fs * .5 + qs * 1.3 * (i + 1); c.lineWidth = qs * .26; c.strokeStyle = '#0e2226'; c.strokeText(ln, W / 2, yy); c.fillStyle = C.cream; c.fillText(ln, W / 2, yy); }); c.globalAlpha = 1;
+  const qs = Math.min(mw * .05, u * 4.6), words = G.q.t.split(' '), lines = ['']; c.font = f(qs, 700, true);
+  words.forEach(w => { const cur = lines[lines.length - 1], nx = cur ? cur + ' ' + w : w; if (c.measureText(nx).width > mw * .84 && cur) lines.push(w); else lines[lines.length - 1] = nx; });
+  c.globalAlpha = clamp((5 - (T - G.q.at)) * 2); lines.forEach((ln, i) => { const yy = y + fs * .5 + qs * 1.3 * (i + 1); c.lineWidth = qs * .26; c.strokeStyle = '#0e2226'; c.strokeText(ln, cx, yy); c.fillStyle = C.cream; c.fillText(ln, cx, yy); }); c.globalAlpha = 1;
 }
 function placePic(p, z) {   // where the phone goes, drawn into a z-by-z box
   if (p === 'leg') { const ow = DW; DW = 1.9; PHN = 1; actor('march', z * .5, z * .56, z * .7, 0); PHN = 0; DW = ow; }
@@ -2449,11 +2453,11 @@ function showCard() {
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
   const title = VO[G.id][0].toUpperCase(), ts = Math.min(W * .08, u * 8, (W - 150) * 1.55 / title.length); c.font = f(ts); c.fillStyle = C.cream; c.fillText(title, cx, Math.max(ts * 1.5, H * .075));
   const chips = ['GET READY', 'PHONE', 'WATCH'], cw = W * .29, ch = Math.max(30, u * 7), cy = Math.max(ts * 1.5, H * .075) + u * 3; chips.forEach((tx, i) => { const x = cx + (i - 1) * (cw + u * 1.4) - cw / 2, on = i === ph; c.fillStyle = on ? C.amber : i < ph ? '#7ee08166' : '#0e2226cc'; c.beginPath(); c.roundRect(x, cy, cw, ch, ch * .3); c.fill(); c.fillStyle = on ? C.ink : '#f6f0e0aa'; c.font = f(Math.min(ch * .4, cw * 1.4 / (tx.length + 2))); c.fillText(`${i + 1}  ${tx}`, x + cw / 2, cy + ch * .66); });
-  if (ph < 2) { const cap = ph ? PHONE(G.id) : POS(G.id), cs = Math.min(W * .062, u * 6), words = cap.split(' '), lines = ['']; c.font = f(cs); words.forEach(w => { const cur = lines[lines.length - 1], nx = cur ? cur + ' ' + w : w; if (c.measureText(nx).width > W * .86 && cur) lines.push(w); else lines[lines.length - 1] = nx; });
-    lines.forEach((ln, i) => { const y = cy + ch + cs * 1.7 + i * cs * 1.25; c.lineWidth = cs * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, cx, y); c.fillStyle = C.amber; c.fillText(ln, cx, y); });
-    if (ph === 1 && PLACE !== 'leg') { const z = Math.min(W * .36, H * .2), x = W - z - u * 3, y = H * .27; c.fillStyle = '#0e2226dd'; c.beginPath(); c.roundRect(x, y, z, z, u * 3); c.fill(); c.save(); c.translate(x, y); placePic(PLACE, z); c.restore(); } }
+  if (ph < 2) { const cap = ph ? PHONE(G.id) : POS(G.id), cs = Math.min(W * .062, u * 6), words = cap.split(' '), lines = ['']; c.font = f(cs); words.forEach(w => { const cur = lines[lines.length - 1], nx = cur ? cur + ' ' + w : w; if (c.measureText(nx).width > (W > H * 1.1 ? W * .5 : W * .86) && cur) lines.push(w); else lines[lines.length - 1] = nx; });
+    const lx = W > H * 1.1 ? W * .72 : cx, ly = W > H * 1.1 ? H * .5 : cy + ch + cs * 1.7; lines.forEach((ln, i) => { const y = ly + i * cs * 1.25; c.lineWidth = cs * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, lx, y); c.fillStyle = C.amber; c.fillText(ln, lx, y); });
+    if (ph === 1 && PLACE !== 'leg') { const z = Math.min(W * .36, H * (W > H * 1.1 ? .34 : .2)), x = W > H * 1.1 ? W * .44 : W - z - u * 3, y = W > H * 1.1 ? H * .56 : H * .27; c.fillStyle = '#0e2226dd'; c.beginPath(); c.roundRect(x, y, z, z, u * 3); c.fill(); c.save(); c.translate(x, y); placePic(PLACE, z); c.restore(); } }
   else { const q = (t - SHOW_C) % 3.6, p = clamp(G.sd), hold = q >= 1 && q < 1.9, bw = Math.max(12, u * 3.4), y0 = H * .2, bh = H * .5; [0, W - bw].forEach(x => { c.fillStyle = '#0e222688'; c.fillRect(x, y0, bw, bh); c.fillStyle = hold ? '#7ee081' : C.amber; c.fillRect(x, y0 + bh * (1 - p), bw, bh * p); });
-    stepStrip(); }
+    if (W > H * 1.1) stepStrip(W * .72, H * .56, W * .52); else stepStrip(); }
   c.fillStyle = '#ffffff22'; c.fillRect(0, H - u * 1.2, W, u * 1.2); c.fillStyle = C.amber; c.fillRect(0, H - u * 1.2, W * clamp(t / SHOW_LEN), u * 1.2);
 }
 function demo(id, x, y, z, p) {
@@ -2589,7 +2593,7 @@ function draw() {
       // the body's signal as two side rails: they fill toward the top, and turn green while the hold counts
       const s = clamp(G.sd, 0, 1), bw = Math.max(12, u * 3.4), y0 = H * .16, bh = H * .66, on = G.hold > 0 || s >= 1;
       [0, W - bw].forEach(x => { c.fillStyle = '#0e222688'; c.fillRect(x, y0, bw, bh); c.fillStyle = on ? '#7ee081' : C.amber; c.fillRect(x, y0 + bh * (1 - s), bw, bh * s); c.fillStyle = C.cream; c.fillRect(x, y0 - u * .8, bw, u * .8); });
-      c.font = `700 ${u * 17}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'top'; c.lineWidth = u * 1.6; c.strokeStyle = '#0e2226cc'; c.lineJoin = 'round'; c.strokeText(G.n, W / 2, Math.max(10, u * 3)); c.fillStyle = C.cream; c.fillText(G.n, W / 2, Math.max(10, u * 3)); c.textBaseline = 'alphabetic'; stepStrip();
+      c.font = `700 ${u * 17}px ui-rounded,system-ui,sans-serif`; c.textAlign = 'center'; c.textBaseline = 'top'; c.lineWidth = u * 1.6; c.strokeStyle = '#0e2226cc'; c.lineJoin = 'round'; const nx = W > H * 1.1 ? W * .72 : W / 2; c.strokeText(G.n, nx, Math.max(10, u * 3)); c.fillStyle = C.cream; c.fillText(G.n, nx, Math.max(10, u * 3)); c.textBaseline = 'alphabetic'; if (W > H * 1.1) stepStrip(W * .72, H * .56, W * .52); else stepStrip();
     }
     pebbles(H - Math.max(u * 6, 26)); zeroHint(H - Math.max(u * 6, 26) - Math.max(u * 6.5, 30)); cmdRing(); return;
   }
@@ -2639,9 +2643,9 @@ async function sensorStart() {
 function sensorSend() { netSend({ type: 'p', ok: seen('free') ? 1 : 0, s: +clamp(G.sd).toFixed(2), h: G.hold > 0 ? 1 : 0, n: G.n, name: myName }); }
 function sensorScreen() {   // a joined phone shows three things: the order, your count, your place
   const col = PCOL[Math.max(0, myNum) % PCOL.length], bad = NET.cam === 'fail' ? 'CAMERA NEEDED' : NET.state === 'fail' ? 'NO CONNECTION' : '', f = px => `800 ${px}px ui-rounded,system-ui,sans-serif`;
-  if (PLACE === 'prop') coach(st === 'play', 'WATCH THE BIG SCREEN'); else if (st === 'intro') legCard(); else { c.fillStyle = '#0e2226'; c.fillRect(0, 0, W, H); const s = clamp(G.sd); c.fillStyle = G.hold > 0 ? '#7ee081' : col; c.globalAlpha = .28; c.fillRect(0, H * (1 - s), W, H * s); c.globalAlpha = 1; stepStrip(); }
+  if (PLACE === 'prop') coach(st === 'play', 'WATCH THE BIG SCREEN'); else if (st === 'intro') legCard(); else { c.fillStyle = '#0e2226'; c.fillRect(0, 0, W, H); const s = clamp(G.sd); c.fillStyle = G.hold > 0 ? '#7ee081' : col; c.globalAlpha = .28; c.fillRect(0, H * (1 - s), W, H * s); c.globalAlpha = 1; if (W > H * 1.1) stepStrip(W * .3, H * .52, W * .55); else stepStrip(); }
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
-  if (st === 'play' && PLACE === 'leg') { c.font = f(u * 34); c.fillStyle = C.cream; c.fillText(G.n, W / 2, H * .62); zeroHint(H * .76); }
+  if (st === 'play' && PLACE === 'leg') { const sw = W > H * 1.1; c.font = f(sw ? H * .5 : u * 34); c.fillStyle = C.cream; c.fillText(G.n, sw ? W * .76 : W / 2, sw ? H * .66 : H * .62); zeroHint(sw ? H * .8 : H * .76); }
   const tag = bad || (myNum >= 0 ? (myName || 'PLAYER ' + (myNum + 1)) + (myRank ? '   ' + ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][myRank - 1] : '') : 'JOINING'), fs = Math.min(W * .085, u * 8.5, W * 1.5 / tag.length);
   c.font = f(fs); c.lineWidth = fs * .22; c.strokeStyle = '#0e2226'; c.strokeText(tag, W / 2, H - fs); c.fillStyle = bad ? C.red : col; c.fillText(tag, W / 2, H - fs);
 }
@@ -2690,12 +2694,12 @@ function tvTick(dt) {
 }
 function drawQR(x, y, size) { c.fillStyle = '#fff'; c.beginPath(); c.roundRect(x, y, size, size, size * .05); c.fill(); if (!TV.qr) return; const m = TV.qr, n = m.length, q = 3, cell = size / (n + q * 2); c.fillStyle = '#0e2226'; for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m[r][k]) c.fillRect(x + (k + q) * cell, y + (r + q) * cell, cell + .6, cell + .6); }
 function sceneTV() {
-  const land = W > H * 1.1, ps = tvPlayers(), N = ps.length, alone = N < 2, wy = H * (land ? .62 : alone ? .82 : .56), bed = H * .93, r = ranked(), lead = r[0], f = (px, w = 800) => `${w} ${px}px ui-rounded,system-ui,sans-serif`;
+  const land = W > H * 1.1, ps = tvPlayers(), N = ps.length, alone = N < 2, wy = H * (land ? .72 : alone ? .82 : .56), bed = H * .93, r = ranked(), lead = r[0], f = (px, w = 800) => `${w} ${px}px ui-rounded,system-ui,sans-serif`;
   G.scr = 0; creek(wy, bed);
   TV.cre.forEach((n, i) => { const a = T * (.25 + (i % 4) * .05) + n * 2.1, k = n % 3, x = W * (.5 + Math.cos(a) * (.36 + (i % 3) * .05)), y = lerp(wy + u * 8, bed - u * 5, (n * 37 % 10) / 10) + Math.sin(a * 2) * u * 2; c.save(); c.translate(x, y); if (Math.sin(a) > 0) c.scale(-1, 1); k ? minnow(u * 8, T * 12 + n) : trout(u * 20, T * 6 + n); c.restore(); });
   c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
   const out = (txt, x, y, px, col) => { c.font = f(px); c.lineWidth = px * .22; c.strokeStyle = '#0e2226'; c.strokeText(txt, x, y); c.fillStyle = col; c.fillText(txt, x, y); };
-  const z = Math.min(H * (land ? .27 : .16), (land && alone ? W * .5 : W) / Math.max(N, 1) * .6), dy = wy + z * .05, x0 = land && alone ? W * .5 : 0, span = land && alone ? W * .5 : W;
+  const z = Math.min(H * (land ? .2 : alone ? .125 : .16), (land && alone ? W * .3 : W) / Math.max(N, 1) * .6), dy = wy + z * .05, x0 = land && alone ? W * .68 : 0, span = land && alone ? W * .3 : W;
   c.fillStyle = '#6b4f33'; for (let x = z * .3; x < W; x += z * 1.1) c.fillRect(x, dy, z * .07, bed - dy); c.fillStyle = '#a47a4d'; c.fillRect(0, dy, W, z * .075); c.fillStyle = '#7a5937'; c.fillRect(0, dy + z * .055, W, z * .02);
   ps.forEach((p, k) => { const bx = x0 + span * (k + .5) / N - z * .08, ay = dy - z * .44, col = PCOL[p.i % PCOL.length], sc = score(p), keep = [KC.shirt, KC.shirtD];
     KC.shirt = col; KC.shirtD = col; PHN = 1; const ow = DW; DW = 1.9; actor('march', bx, ay, z, clamp(p.s || 0)); DW = ow; PHN = 0; KC.shirt = keep[0]; KC.shirtD = keep[1];
@@ -2704,10 +2708,13 @@ function sceneTV() {
     const bw = span / N * .7; c.fillStyle = '#0e2226cc'; c.fillRect(bx + z * .08 - bw / 2, dy + z * .14, bw, z * .09); c.fillStyle = col; c.fillRect(bx + z * .08 - bw / 2, dy + z * .14, bw * clamp(sc / TV.goal), z * .09);
     if (!p.ok) out('PHONE ON THIGH', bx + z * .08, dy + z * .42, Math.min(z * .16, span / N * .1), C.red);
     TV.fx.forEach(fx => { if (fx.p === p) { ripples(bx + z * .3, wy, fx.t / 1.4); drops(bx + z * .3, wy, fx.t, 7, .8); } }); });
-  const count = Math.ceil(TV.startAt - T), head = TV.win ? `${TV.win.p.name} WINS` : count > 0 ? (count > 3 ? 'GET READY' : String(count)) : `FIRST TO ${TV.goal}`, hs = Math.min(u * 11, W * 1.4 / Math.max(6, head.length));
-  out(head, land && alone ? W * .75 : W / 2, hs * 1.25, hs, TV.win ? '#7ee081' : count > 0 ? C.amber : C.cream);
-  if (alone) { const q = land ? Math.min(H * .56, W * .36) : Math.min(W * .5, H * .25), qx = land ? W * .25 - q / 2 : W / 2 - q / 2, qy = land ? H * .2 : hs * 1.25 + u * 13; drawQR(qx, qy, q); out('SCAN TO PLAY', qx + q / 2, qy - u * 2.4, Math.min(u * 5, q * .13), C.amber);
-    const lines = ['1  CAST THIS PHONE TO THE TV', '2  EVERYONE SCANS THE CODE', '3  PHONES FLAT ON THIGHS', `4  FIRST TO ${TV.goal} LIFTS WINS`], px = Math.min(u * 3.6, W * .04); c.font = f(px); c.textAlign = 'center'; lines.forEach((ln, i) => { c.lineWidth = px * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); c.fillStyle = C.cream; c.fillText(ln, qx + q / 2, qy + q + px * 1.7 * (i + 1.2)); }); }
+  const count = Math.ceil(TV.startAt - T), head = TV.win ? `${TV.win.p.name} WINS` : count > 0 ? (count > 3 ? 'GET READY' : String(count)) : `FIRST TO ${TV.goal}`, hs = Math.min(u * 11, H * .1, W * 1.4 / Math.max(6, head.length));
+  out(head, W / 2, hs * 1.25, hs, TV.win ? '#7ee081' : count > 0 ? C.amber : C.cream);
+  if (alone) {   // the lobby. Sideways: code on the left, the four steps beside it, the host on the right. Upright: code, then steps, then host.
+    const top = hs * 1.25 + u * 4, q = land ? Math.min(H - top - u * 16, W * .3) : Math.min(W * .5, H * .25), qx = land ? W * .04 : W / 2 - q / 2, qy = land ? top + u * 7 : top + u * 9;
+    drawQR(qx, qy, q); out('SCAN TO PLAY', qx + q / 2, qy - u * 2, Math.min(u * 5, q * .13), C.amber);
+    const lines = ['1  CAST THIS PHONE TO THE TV', '2  EVERYONE SCANS THE CODE', '3  PHONES FLAT ON THIGHS', `4  FIRST TO ${TV.goal} LIFTS WINS`], px = land ? Math.min(u * 4.6, W * .021) : Math.min(u * 3.6, W * .04), lx = land ? qx + q + W * .025 : qx + q / 2, ly = land ? qy + q * .22 : qy + q + px * .4;
+    c.font = f(px); c.textAlign = land ? 'left' : 'center'; lines.forEach((ln, i) => { const y = ly + px * (land ? 2.2 : 1.7) * (i + (land ? 0 : 1.2)); c.lineWidth = px * .24; c.strokeStyle = '#0e2226'; c.strokeText(ln, lx, y); c.fillStyle = C.cream; c.fillText(ln, lx, y); }); c.textAlign = 'center'; }
   else { const q = Math.min(W, H) * .15; drawQR(W - q - u * 2, H - q - u * 2, q); }
   if (NET.state === 'fail') out('NO CONNECTION', W / 2, H * .985, u * 3.6, C.red);
   if (!alone) zeroHint(H * .975);
@@ -2809,6 +2816,18 @@ if (Q.has('selftest')) selfTest();
 if (Q.get('g') && EX[Q.get('g')]) begin([Q.get('g')]);
 else if (!Q.has('notitle')) showTitle();
 $('big').onclick = tvStart;
+/* Full screen. The first tap anywhere asks for it, because a browser only grants it inside a tap. Where the browser has
+   no such thing (an iPhone's Safari), the button says how to get it instead: add the page to the home screen. */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+const fsCan = () => !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+function goFull() {
+  const el = document.documentElement, fn = el.requestFullscreen || el.webkitRequestFullscreen; if (!fn || fsEl()) return;
+  try { const r = fn.call(el, { navigationUI: 'hide' }); if (r && r.catch) r.catch(e => note('fullscreen', e)); } catch (e) { note('fullscreen', e); }
+}
+function paintFs() { $('fs').textContent = !fsCan() ? 'ADD TO HOME SCREEN FOR FULL SCREEN' : fsEl() ? 'EXIT FULL SCREEN' : 'FULL SCREEN'; }
+$('fs').onclick = ev => { ev.stopPropagation(); if (!fsCan()) return; if (fsEl()) { const out = document.exitFullscreen || document.webkitExitFullscreen; try { out.call(document); } catch (e) { note('fullscreen', e); } } else goFull(); };
+let fsAsked = false; addEventListener('pointerup', ev => { if (fsAsked || (ev.target && ev.target.id === 'fs')) return; fsAsked = true; goFull(); });
+['fullscreenchange', 'webkitfullscreenchange', 'orientationchange'].forEach(n => addEventListener(n, () => { paintFs(); fit(); setTimeout(fit, 300); })); paintFs();
 if (Q.get('join')) { $('nm').hidden = false; $('go').textContent = 'JOIN'; $('go').onclick = sensorStart; $('big').parentNode.style.display = 'none'; }   // a phone that scanned the code: one button
 window.__riffle = { get st() { return st; }, get G() { return G; }, get health() { return HEALTH; }, get cmd() { return CMD; }, get roi() { return roi; }, get world() { return WORLD; }, diag: DIAG, get place() { return PLACE; }, tilt: TILT, get bodyH() { return bodyH; }, get lm() { return lm; }, get paced() { return PACED; }, get hands() { return !!handLm; }, get handG() { return handG; }, get loops() { return Object.keys(LOOPS).concat(Object.keys(SMP)); }, EX, tv: TV, net: NET, said: [] };
 if (SIM) { const real = say; window.__say = t => { if (__riffle.said.length >= 400) __riffle.said.shift(); __riffle.said.push(t); }; }
