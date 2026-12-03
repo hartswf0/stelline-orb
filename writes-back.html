@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#06071a">
+<meta name="description" content="A World That Writes Back: an octagonal courtyard of house fronts with the moon at the end. What you write lights its windows; the courtyard writes back further in, and keeps both.">
+<title>A World That Writes Back</title>
+<style>
+  :root { --bg:#06071a; --ink:#e8e6ff; --dim:#8c8ab8; --line:#2a2a55; --you:#ffb46b; --world:#a8f0d0; --strike:#ff5a4a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:14px/1.4 Georgia, 'Times New Roman', serif; overflow:hidden; overscroll-behavior:none; }
+  #view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  header { position:fixed; left:0; right:0; top:0; display:flex; justify-content:space-between; align-items:flex-start; padding:calc(10px + env(safe-area-inset-top)) 14px 0; pointer-events:none; }
+  header h1 { margin:0; font-size:15px; font-weight:normal; font-style:italic; letter-spacing:.04em; }
+  header a { pointer-events:auto; color:var(--dim); font:12px ui-monospace, Menlo, monospace; letter-spacing:.1em; text-decoration:none; }
+  #map { position:fixed; right:12px; top:calc(34px + env(safe-area-inset-top)); width:170px; padding:6px 8px 8px; background:rgba(6,7,26,.72); border:1px solid var(--line); border-radius:10px; }
+  #map svg { width:100%; height:auto; display:block; }
+  #map svg * { fill:none; stroke:#5b5a8c; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; transition:stroke .3s; }
+  #map svg .dot { fill:#5b5a8c; stroke:none; }
+  #map svg g.on * { stroke:#f4f2ff; } #map svg g.on .dot { fill:#f4f2ff; }
+  #map svg .dash { stroke-dasharray:4 4; }
+  #station { font:11px ui-monospace, Menlo, monospace; letter-spacing:.08em; color:var(--dim); margin-top:4px; min-height:2.6em; }
+  #station b { color:var(--ink); font-weight:normal; }
+  footer { position:fixed; left:0; right:0; bottom:0; padding:8px 12px calc(10px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, rgba(6,7,26,.92) 35%); }
+  form { display:flex; gap:8px; max-width:760px; margin:0 auto; }
+  input { flex:1 1 auto; min-width:0; appearance:none; border:1px solid var(--line); background:rgba(14,15,44,.92); color:var(--you); font:16px Georgia, serif; padding:12px 12px; border-radius:10px; }
+  input::placeholder { color:#55547e; font-style:italic; }
+  button { appearance:none; border:1px solid var(--line); background:rgba(20,21,56,.92); color:var(--ink); font:12px ui-monospace, Menlo, monospace; letter-spacing:.1em; padding:0 12px; min-height:46px; border-radius:10px; cursor:pointer; }
+  button.go { background:var(--you); border-color:var(--you); color:#1d1206; font-weight:700; }
+  button:disabled { opacity:.4; }
+  #hint { max-width:760px; margin:6px auto 0; color:var(--dim); font-size:12px; font-style:italic; text-align:center; }
+  @media (max-width:520px) { #map { width:118px; padding:4px 6px 6px; } #station { font-size:9px; } }
+  #hint.said { color:var(--world); font-size:14px; }
+  #walk { position:fixed; right:12px; bottom:calc(100px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:8px; }
+  #walk button { width:52px; min-height:52px; font-size:16px; padding:0; }
+  #veil { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity .9s; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<header><h1>A world that writes back</h1><a href="index.html">INDEX</a></header>
+<div id="map">
+  <!-- The loop, redrawn from the drawing: start, the stair, the door, the line not taken, the pool, the way back. -->
+  <svg viewBox="0 0 160 100" aria-label="where you are in the loop">
+    <g id="st-write"><circle class="dot" cx="9" cy="54" r="3.2"/><path d="M12 54 H26"/></g>
+    <g id="st-climb"><path d="M26 54 L38 47 V43 L44 40 V36 L50 33 V29 L56 26 V22 L66 22"/><path d="M26 54 L26 66 L40 60"/></g>
+    <g id="st-door"><path d="M66 22 V8 A6 6 0 0 1 78 8 V22 H88"/></g>
+    <g id="st-strike"><path d="M40 60 H52"/><path d="M54 56 L60 62 M60 56 L54 62"/><path class="dash" d="M63 59 H76 L84 48 H104"/></g>
+    <g id="st-pool"><path d="M46 80 L108 80 L118 72 L58 72 Z"/><path d="M70 78 Q66 74 72 73 M76 78 Q70 73 80 73 M84 78 Q77 72 88 73"/><circle class="dot" cx="100" cy="76" r="2.6"/><path d="M30 66 C 28 90, 40 96, 50 88"/></g>
+    <g id="st-loop"><path d="M118 72 C 150 64, 156 26, 104 20"/><path d="M110 15 L102 20 L110 24"/></g>
+  </svg>
+  <div id="station"></div>
+</div>
+<div id="walk"><button id="fwd" title="walk in (↑ / W)">▲</button><button id="back" title="walk back (↓ / S)">▼</button></div>
+<footer>
+  <form id="f" autocomplete="off">
+    <input id="line" maxlength="80" placeholder="write a line into the windows…" enterkeyhint="send">
+    <button class="go" id="write">WRITE</button>
+    <button type="button" id="strike" title="strike through your last line">×</button>
+    <button type="button" id="ret" title="go back to the start, keeping everything written">↺</button>
+  </form>
+  <div id="hint">Drag to look. Walk in with ▲. What you write stays in the windows. Reach the moon and the loop brings you back to the start.</div>
+</footer>
+<div id="veil"></div>
+<script src="assets/three.min.js"></script>
+<script>
+/* A WORLD THAT WRITES BACK
+
+   The courtyard is rebuilt in code, not traced. A stage photo was read the way img2threejs reads a reference:
+   list what makes it that place, then build each part from primitives and drawn textures. Below, COURT is that
+   list with the measurements taken off the picture. createCourt() turns it into geometry, one ring at a time,
+   and keeps every window as a socket so that writing can land in it.
+
+   Writing: a line spirals clockwise round the shaft, one letter to a window, starting at the lower left,
+   rising over the top and coming down on the right, then going one row deeper. The world's answer is written
+   deeper still, in the colour of the river line. The answer is made by fixed rules from the words you
+   and it have already written (no model, no network). Its first rule is memory: a word you wrote before is
+   pointed back to with the ring it is written on. Everything is kept in this browser and written again on
+   your next visit. */
+
+const COURT = {
+  ref: 'stage photo: octagonal courtyard of house fronts, a moon in the open end, a house front lying down as the path, people at its windows',
+  identity: [
+    'eight walls, every one a house front seen face on',
+    'the octagon repeats inward: a ledge at every storey makes nested octagons',
+    'pale stone with white window frames, lit violet-blue',
+    'the far end opens on a night sky with a large moon, left of centre, partly behind the wall',
+    'a house front lies down the middle as a raised path, rising slightly toward the moon',
+    'small people at the path\'s windows and one walking on it',
+  ],
+  apothem: 6,             // centre of the shaft to a wall. The path is about 0.3 of the shaft's width
+  ringDepth: 4,           // one storey of the fronts, from ledge to ledge
+  cols: 3, rows: 2,       // windows per wall per storey
+  window: [0.17, 0.30],   // window size as a fraction of the wall's width and the storey's depth
+  wallTint: '#9c99ff',
+  path: { width: 3.6, rise: 0.03, thick: 0.55 },
+  moon: { r: 5.2, x: -1.6, y: -0.4 },
+};
+
+const $ = id => document.getElementById(id), TAU = Math.PI * 2, D2R = Math.PI / 180;
+const R = COURT.apothem, D = COURT.ringDepth, W = 2 * R * Math.tan(Math.PI / 8);
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#05061a');
+scene.fog = new THREE.FogExp2('#0b0b2e', 0.012);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
+scene.add(new THREE.AmbientLight('#7d7cff', 0.55));
+scene.add(new THREE.HemisphereLight('#c4c2ff', '#1c1c60', 0.65));
+const lamp = new THREE.PointLight('#d8d6ff', 0.9, 46, 1.4); scene.add(lamp);
+const moonLight = new THREE.PointLight('#e6ddff', 0.7, 70, 1.2); scene.add(moonLight);
+
+/* ---- drawn textures */
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function facadeTexture(people) {
+  const [c, g] = canvas(512, Math.round(512 * D / W));
+  const cw = c.width, ch = c.height;
+  g.fillStyle = '#dcdbea'; g.fillRect(0, 0, cw, ch);
+  g.strokeStyle = 'rgba(70,70,120,.16)'; g.lineWidth = 1;                         // stone courses
+  for (let y = 0; y < ch; y += 18) { g.beginPath(); g.moveTo(0, y); g.lineTo(cw, y); g.stroke();
+    for (let x = (y / 18) % 2 ? 0 : 30; x < cw; x += 60) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + 18); g.stroke(); } }
+  g.fillStyle = 'rgba(40,40,90,.22)'; g.fillRect(0, 0, cw, 5); g.fillRect(0, ch - 5, cw, 5);   // the ledge line
+  const [fw, fh] = COURT.window;
+  for (let r = 0; r < COURT.rows; r++) for (let k = 0; k < COURT.cols; k++) {
+    const x = (k + .5) / COURT.cols * cw, y = (r + .5) / COURT.rows * ch, w = fw * cw, h = fh * ch;
+    g.fillStyle = 'rgba(30,30,70,.35)'; g.fillRect(x - w / 2 + 4, y - h / 2 + 6, w, h);          // shadow
+    g.fillStyle = '#f6f6fc'; g.fillRect(x - w / 2 - 6, y - h / 2 - 6, w + 12, h + 12);           // frame
+    g.fillStyle = '#e9e9f4'; g.fillRect(x - w / 2 - 10, y + h / 2 + 4, w + 20, 7);              // sill
+    g.fillStyle = people ? '#141634' : '#2b2e58'; g.fillRect(x - w / 2, y - h / 2, w, h);        // glass, or the hole on the path
+    if (!people) { g.fillStyle = 'rgba(190,200,255,.16)'; g.beginPath(); g.moveTo(x - w / 2, y - h / 2); g.lineTo(x, y - h / 2); g.lineTo(x - w / 2, y + h / 6); g.fill(); }
+    g.strokeStyle = '#f6f6fc'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(x, y - h / 2); g.lineTo(x, y + h / 2); g.moveTo(x - w / 2, y - h / 8); g.lineTo(x + w / 2, y - h / 8); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t;
+}
+function moonTexture() {
+  const [c, g] = canvas(512, 256);
+  g.fillStyle = '#b9b3a2'; g.fillRect(0, 0, 512, 256);
+  let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(90,88,80,${.15 + rnd() * .25})`; g.beginPath(); g.ellipse(rnd() * 512, 40 + rnd() * 176, 14 + rnd() * 60, 10 + rnd() * 40, 0, 0, TAU); g.fill(); }
+  for (let i = 0; i < 160; i++) { const x = rnd() * 512, y = rnd() * 256, r = 1 + rnd() * 6; g.strokeStyle = 'rgba(60,60,55,.35)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke(); }
+  return new THREE.CanvasTexture(c);
+}
+const glyphCache = new Map();
+function glyphTexture(ch, color) {
+  const key = ch + color; if (glyphCache.has(key)) return glyphCache.get(key);
+  const [c, g] = canvas(128, 128);
+  g.font = 'italic 92px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = color; g.shadowBlur = 22; g.fillStyle = color; g.fillText(ch, 64, 70); g.shadowBlur = 0; g.fillStyle = '#fff8ee'; g.globalAlpha = .3; g.fillText(ch, 64, 70);
+  const t = new THREE.CanvasTexture(c); glyphCache.set(key, t); return t;
+}
+
+/* ---- the courtyard, built ring by ring */
+const wallMat = new THREE.MeshLambertMaterial({ map: facadeTexture(false), color: COURT.wallTint });
+const pathMat = [new THREE.MeshLambertMaterial({ color: '#7c79d8' })];
+for (let i = 0; i < 5; i++) pathMat.push(pathMat[0]);
+pathMat[2] = new THREE.MeshLambertMaterial({ map: facadeTexture(true), color: '#b4b2ff' });       // the top face of the box
+const ledgeMat = new THREE.MeshLambertMaterial({ color: '#8582e6' });
+const wallGeo = new THREE.PlaneGeometry(W, D), ledgeGeo = new THREE.BoxGeometry(W + .05, .28, .34);
+const ANG = [0, 45, 90, 135, 180, 225, 270, 315].map(a => a * D2R);
+/* a wall's frame: x along the wall (increasing angle), y deeper into the shaft, z out of the wall toward the axis */
+function wallFrame(th, z, inset = 0) {
+  const n = new THREE.Vector3(Math.cos(th), Math.sin(th), 0), t = new THREE.Vector3(-Math.sin(th), Math.cos(th), 0);
+  const m = new THREE.Matrix4().makeBasis(t, new THREE.Vector3(0, 0, -1), n.clone().negate());
+  m.setPosition(n.multiplyScalar(R - inset).setZ(z)); return m;
+}
+const pathY = z => Math.min(-R + .6 + Math.max(0, -z) * COURT.path.rise, -1.6);
+const court = new THREE.Group(); court.userData.sculptRuntime = { sockets: [], rings: 0 }; scene.add(court);
+const rings = new Map();
+function createRing(i) {
+  if (rings.has(i)) return; const g = new THREE.Group(), z0 = -i * D, zc = z0 - D / 2;
+  for (const th of ANG) {
+    const wall = new THREE.Mesh(wallGeo, wallMat); wall.matrixAutoUpdate = false; wall.matrix.copy(wallFrame(th, zc)); g.add(wall);
+    const ledge = new THREE.Mesh(ledgeGeo, ledgeMat); ledge.matrixAutoUpdate = false; ledge.matrix.copy(wallFrame(th, z0, .14)); g.add(ledge);
+  }
+  const P = COURT.path, slab = new THREE.Mesh(new THREE.BoxGeometry(P.width, P.thick, D), pathMat);
+  slab.position.set(0, (pathY(z0) + pathY(z0 - D)) / 2 - P.thick / 2, zc); slab.rotation.x = Math.atan(P.rise * (zc < 0 ? 1 : 0)); g.add(slab);
+  court.add(g); rings.set(i, g); court.userData.sculptRuntime.rings = rings.size;
+}
+/* people at the path's windows, and one walking on it */
+function figure(color, lean) {
+  const g = new THREE.Group(), m = new THREE.MeshLambertMaterial({ color });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(.17, .22, .75, 10), m); body.position.y = .38; g.add(body);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(.15, 12, 10), new THREE.MeshLambertMaterial({ color: '#e7c9b4' })); head.position.y = .9; g.add(head);
+  g.rotation.x = lean; return g;
+}
+function placePeople() {
+  const top = z => pathY(z);
+  [[-1.2, -3, '#c9524a', .35], [.55, -6, '#6b6658', .25]].forEach(([x, z, c, l]) => { const f = figure(c, l); f.position.set(x, top(z) - .35, z); f.scale.setScalar(.9); scene.add(f); });
+  const walker = figure('#22232c', -.08); walker.scale.set(.85, 1.25, .85); walker.position.set(1.25, top(-4.5), -4.5); scene.add(walker);
+}
+/* the open end: sky and moon, moved deeper as the shaft grows */
+const sky = new THREE.Group(); scene.add(sky);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(COURT.moon.r, 48, 32), new THREE.MeshBasicMaterial({ map: moonTexture(), color: '#d9d2c0', fog: false }));
+moon.rotation.y = 1.2; sky.add(moon);
+{ const n = 900, pos = new Float32Array(n * 3); for (let i = 0; i < n; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 18; pos.set([Math.cos(a) * r, Math.sin(a) * r, -6 - Math.random() * 4], i * 3); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  sky.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: .07, fog: false }))); }
+let ringCount = 0;
+function growTo(n) {
+  for (let i = -1; i < n; i++) createRing(i);
+  ringCount = Math.max(ringCount, n); const zEnd = -ringCount * D;
+  sky.position.set(0, 0, zEnd - 7); moon.position.set(COURT.moon.x, COURT.moon.y, 0); moonLight.position.set(0, 0, zEnd - 2);
+}
+
+/* ---- windows as sockets: where the n-th letter of the writing goes */
+const SPIRAL = [225, 180, 135, 90, 45, 0, 315].map(a => a * D2R);      // lower left, up over the top, down the right; not the floor
+const PER_ROW = SPIRAL.length * COURT.cols;
+const rowZ = row => -(row * D / COURT.rows + D / COURT.rows / 2);
+function socket(slot) {
+  const row = Math.floor(slot / PER_ROW), idx = slot % PER_ROW, th = SPIRAL[Math.floor(idx / COURT.cols)], col = idx % COURT.cols;
+  const s = (1 - (col + .5) / COURT.cols * 2) * W / 2;   // columns run against the wall's own direction, so the line reads clockwise
+  return { row, th, s, z: rowZ(row), ring: Math.floor(row / COURT.rows) };
+}
+const glyphGeo = new THREE.PlaneGeometry(1.05, 1.05), glassGeo = new THREE.PlaneGeometry(COURT.window[0] * W, COURT.window[1] * D);
+const strikeGeo = new THREE.PlaneGeometry(1.15, .09);
+function putGlyph(slot, ch, color, instant) {
+  const k = socket(slot); growTo(k.ring + 7);
+  const n = new THREE.Vector3(Math.cos(k.th), Math.sin(k.th), 0), t = new THREE.Vector3(-Math.sin(k.th), Math.cos(k.th), 0);
+  const at = n.clone().multiplyScalar(R - .75).addScaledVector(t, k.s).setZ(k.z);
+  const glass = new THREE.Mesh(glassGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false }));
+  glass.matrixAutoUpdate = false; glass.matrix.copy(wallFrame(k.th, k.z, .03)).multiply(new THREE.Matrix4().makeTranslation(k.s, 0, 0));
+  const glyph = new THREE.Mesh(glyphGeo, new THREE.MeshBasicMaterial({ map: glyphTexture(ch, color), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glyph.position.copy(at); scene.add(glass, glyph);
+  const g = { glyph, glass, at, born: instant ? -1e9 : performance.now() }; LIVE.push(g);
+  court.userData.sculptRuntime.sockets.push({ slot, ring: k.ring, char: ch }); return g;
+}
+function putStrike(g) { const bar = new THREE.Mesh(strikeGeo, new THREE.MeshBasicMaterial({ color: '#ff5a4a', transparent: true, opacity: .95, depthWrite: false })); bar.position.copy(g.at).add(new THREE.Vector3(0, 0, .02)); bar.rotation.z = -.12; scene.add(bar); }
+
+/* ---- the writing */
+const COLORS = { you: '#ffb46b', world: '#a8f0d0' };
+const LIVE = [], QUEUE = [];
+if (new URLSearchParams(location.search).has('fresh')) { try { localStorage.removeItem('writesback.lines'); } catch (e) {} history.replaceState(null, '', location.pathname); }
+let LINES = [], nextSlot = 3 * PER_ROW;
+try { LINES = JSON.parse(localStorage.getItem('writesback.lines') || '[]'); } catch (e) { LINES = []; }
+const save = () => { try { localStorage.setItem('writesback.lines', JSON.stringify(LINES.map(({ who, text, struck }) => ({ who, text, struck })))); } catch (e) {} };
+function layLine(line, instant) {
+  const text = line.text.toUpperCase(), color = COLORS[line.who];
+  growTo(socket(nextSlot + text.length).ring + 7);
+  line.slot = nextSlot; line.ring = socket(nextSlot).ring; line.glyphs = [];
+  const jobs = [...text].map((ch, i) => ({ slot: nextSlot + i, ch }));
+  nextSlot += text.length; nextSlot = (Math.floor(nextSlot / PER_ROW) + 2) * PER_ROW;       // a blank row after every line
+  if (instant) { jobs.forEach(j => { if (j.ch.trim()) line.glyphs.push(putGlyph(j.slot, j.ch, color, true)); }); if (line.struck) line.glyphs.forEach(putStrike); return Promise.resolve(); }
+  return new Promise(done => { jobs.forEach((j, i) => QUEUE.push({ at: i * 70, line, j, color, last: i === jobs.length - 1 ? done : null })); if (!jobs.length) done(); QUEUE.t0 = QUEUE.t0 ?? performance.now(); });
+}
+const STOP = new Set('the and but for with that this was are you your from have has had not its it’s into onto than then them they their there what when where who why how all any can will would could should just also very about over under like been being were our out off too i me my mine a an to of in on at by is be as or so if no do did does'.split(' '));
+const words = s => (s.toLowerCase().match(/[\p{L}\p{N}']+/gu) || []);
+function hash(s) { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; }
+/* The answer. Fixed rules, in this order: memory first, then one of five turns chosen by the line itself. */
+function answer(text) {
+  const mine = words(text).filter(w => w.length > 2 && !STOP.has(w));
+  if (!mine.length) return 'say more. the windows are open.';
+  for (const w of mine) for (const L of LINES.slice(0, -1)) if (words(L.text).includes(w))
+    return L.who === 'you' ? `you wrote ${w} before, on ring ${L.ring}. it reads differently now.` : `I said ${w} on ring ${L.ring}. now you have.`;
+  const long = mine.slice().sort((a, b) => b.length - a.length)[0], last = mine[mine.length - 1];
+  const turns = [`${long} will not stay fixed.`, `under ${long}, another ${long}.`, `I keep ${long}. what opens it?`];
+  if (mine.length > 1) turns.push(mine.slice().reverse().join(' ') + '.');
+  if (last !== long) turns.push(`${long} is a door. ${last} is the moon.`);
+  return turns[hash(text) % turns.length];
+}
+
+/* ---- the loop: where you are */
+const STATIONS = { write: 'START · <b>write a line</b>', climb: 'THE STAIR · <b>your line is climbing the walls</b>', door: 'THE DOOR · <b>walking toward the moon</b>', strike: 'THE LINE NOT TAKEN · <b>struck, still kept</b>', pool: 'THE POOL · <b>the world is writing back</b>', loop: 'THE WAY BACK · <b>everything written stays</b>' };
+let station = '';
+function at(s) { if (s === station) return; station = s; document.querySelectorAll('#map g').forEach(g => g.classList.toggle('on', g.id === 'st-' + s)); $('station').innerHTML = STATIONS[s]; }
+
+/* ---- camera: walk the path, drag to look */
+const cam = { z: 4, zTo: 4, yaw: 0, pitch: .06, yawTo: 0, pitchTo: .06 };
+let busy = false;
+function look(zTarget) { cam.zTo = Math.max(-ringCount * D + 6, Math.min(4, zTarget)); }
+async function write(text) {
+  text = text.trim().replace(/\s+/g, ' '); if (!text || busy) return; busy = true; setBusy();
+  const you = { who: 'you', text }; LINES.push(you); at('climb');
+  const p = layLine(you, false); look(socket(you.slot).z + 11); await p;
+  await wait(600); at('pool');
+  const reply = { who: 'world', text: answer(text) }; LINES.push(reply); save();
+  const q = layLine(reply, false); look(socket(reply.slot).z + 13); await q;
+  busy = false; setBusy(); at('door'); said(reply.text);
+}
+async function strike() {
+  if (busy) return; const L = [...LINES].reverse().find(l => l.who === 'you' && !l.struck); if (!L) return;
+  busy = true; setBusy(); L.struck = true; at('strike'); look(socket(L.slot).z + 11); await wait(500);
+  for (const g of L.glyphs) { putStrike(g); await wait(40); }
+  await wait(500); at('pool');
+  const reply = { who: 'world', text: `struck. still here, on ring ${L.ring}.` }; LINES.push(reply); save();
+  const q = layLine(reply, false); look(socket(reply.slot).z + 13); await q;
+  busy = false; setBusy(); at('door'); said(reply.text);
+}
+async function goBack() { $('veil').style.opacity = 1; at('loop'); await wait(950); cam.z = cam.zTo = 4; cam.yawTo = 0; cam.pitchTo = .06; await wait(250); $('veil').style.opacity = 0; await wait(700); at('write'); }
+function said(t) { $('hint').textContent = '“' + t + '”'; $('hint').classList.add('said'); }
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function setBusy() { $('write').disabled = $('strike').disabled = busy; }
+
+/* ---- input */
+$('f').addEventListener('submit', e => { e.preventDefault(); const v = $('line').value; $('line').value = ''; $('line').blur(); write(v); });
+$('strike').onclick = strike; $('ret').onclick = goBack;
+let drag = null;
+$('view').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, yaw: cam.yawTo, pitch: cam.pitchTo }; $('view').setPointerCapture(e.pointerId); });
+$('view').addEventListener('pointermove', e => { if (!drag) return; const k = 2.4 / innerHeight; cam.yawTo = Math.max(-1.3, Math.min(1.3, drag.yaw + (e.clientX - drag.x) * k)); cam.pitchTo = Math.max(-.9, Math.min(1.1, drag.pitch + (e.clientY - drag.y) * k)); });
+$('view').addEventListener('pointerup', () => drag = null); $('view').addEventListener('pointercancel', () => drag = null);
+$('view').addEventListener('wheel', e => { e.preventDefault(); look(cam.zTo - e.deltaY * .02); }, { passive: false });
+let hold = 0; const holdBtn = (b, d) => { b.addEventListener('pointerdown', () => hold = d); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => hold = 0)); };
+holdBtn($('fwd'), -1); holdBtn($('back'), 1);
+addEventListener('keydown', e => { if (document.activeElement === $('line')) return; if (e.key === 'ArrowUp' || e.key === 'w') hold = -1; if (e.key === 'ArrowDown' || e.key === 's') hold = 1; });
+addEventListener('keyup', e => { if (['ArrowUp', 'ArrowDown', 'w', 's'].includes(e.key)) hold = 0; });
+function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < .8 ? 78 : 62; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize);
+
+/* ---- frame */
+let lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  if (QUEUE.length) { const t = now - QUEUE.t0; while (QUEUE.length && QUEUE[0].at <= t) { const q = QUEUE.shift(); if (q.j.ch.trim()) q.line.glyphs.push(putGlyph(q.j.slot, q.j.ch, q.color, false)); if (q.last) q.last(); } if (!QUEUE.length) QUEUE.t0 = undefined; }
+  if (hold) look(cam.zTo + hold * dt * 9);
+  cam.z += (cam.zTo - cam.z) * Math.min(1, dt * 2.2); cam.yaw += (cam.yawTo - cam.yaw) * Math.min(1, dt * 8); cam.pitch += (cam.pitchTo - cam.pitch) * Math.min(1, dt * 8);
+  if (!busy && station !== 'loop' && cam.z < -ringCount * D + 7.5) goBack();       // reached the moon: the loop brings you back
+  const y = pathY(cam.z) + 1.7 + Math.sin(now / 1400) * .03;
+  camera.position.set(0, y, cam.z);
+  camera.lookAt(Math.sin(cam.yaw) * Math.cos(cam.pitch), y + Math.sin(cam.pitch), cam.z - Math.cos(cam.yaw) * Math.cos(cam.pitch));
+  lamp.position.set(0, y + 1, cam.z + 1);
+  for (const g of LIVE) { const a = Math.min(1, (now - g.born) / 420); g.glyph.scale.setScalar(.2 + .8 * (1 - (1 - a) ** 3)); g.glyph.material.opacity = a; g.glass.material.opacity = .72 * a; }
+  moon.rotation.y += dt * .01;
+  renderer.render(scene, camera); requestAnimationFrame(frame);
+}
+
+/* ---- begin: the world has already written one line, and whatever you wrote last time is still here */
+growTo(12); placePeople(); resize();
+if (!LINES.length) LINES.push({ who: 'world', text: 'write a world that writes back.' });
+LINES.forEach(L => layLine(L, true)); save();
+at('write'); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
