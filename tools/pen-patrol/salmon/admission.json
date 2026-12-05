@@ -1,0 +1,14 @@
+{
+  "admitted": true,
+  "reasons": [],
+  "provenance": {
+    "viewpoint": "reference",
+    "sourcePath": "salmon_ref_iso.png",
+    "width": 807,
+    "height": 660,
+    "foregroundCoverage": 0.3473,
+    "largestComponentFraction": 1.0,
+    "pHash": 17339136708949369060,
+    "duplicateOfHash": null
+  }
+}

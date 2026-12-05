@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d4a57">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Pen Patrol — laser vs sea lice</title>
+<meta name="description" content="Pen Patrol: a phone game. Steer an underwater laser robot along its cable and zap sea lice off farmed salmon without hurting the fish.">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; background: #0d4a57; color: #eafcff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; overscroll-behavior: none; }
+  #scene { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; touch-action: none; }
+  .hud { position: fixed; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 14px 0; pointer-events: none;
+    display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; text-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .big { font-size: 30px; font-weight: 800; letter-spacing: .02em; line-height: 1; }
+  .small { font-size: 12px; opacity: .85; letter-spacing: .06em; text-transform: uppercase; }
+  .right { text-align: right; }
+  .meter { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .04em; }
+  .track { flex: 1; height: 9px; border-radius: 6px; background: rgba(0,0,0,.35); overflow: hidden; border: 1px solid rgba(255,255,255,.25); }
+  #liceBar { height: 100%; width: 0; background: #46ff7a; transition: width .25s, background .25s; }
+  .toast { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%) scale(.9); opacity: 0; pointer-events: none;
+    font-weight: 800; font-size: 22px; color: #9dffbb; text-shadow: 0 2px 8px rgba(0,0,0,.6); transition: opacity .15s, transform .15s; white-space: nowrap; }
+  .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  .toast.bad { color: #ff8f78; }
+  .hint { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 12px); text-align: center; font-size: 13px;
+    opacity: .8; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.6); padding: 0 16px; }
+  .panel { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 22px;
+    background: radial-gradient(ellipse at 50% 40%, rgba(13,74,87,.55), rgba(3,22,28,.92)); z-index: 5; }
+  .panel.hidden { display: none; }
+  .card { max-width: 380px; width: 100%; text-align: center; }
+  .card h1 { font-size: 40px; font-weight: 900; letter-spacing: .01em; line-height: 1.05; }
+  .card h1 span { color: #46ff7a; }
+  .card p { margin: 12px 0; font-size: 15px; line-height: 1.45; opacity: .92; }
+  .card ul { text-align: left; margin: 14px auto; font-size: 14px; line-height: 1.5; padding-left: 20px; max-width: 320px; }
+  .card button { margin-top: 14px; font: inherit; font-weight: 800; font-size: 20px; padding: 14px 40px; border-radius: 40px; border: 0;
+    color: #062a12; background: #46ff7a; box-shadow: 0 0 24px rgba(70,255,122,.45); cursor: pointer; }
+  .card .fine { font-size: 11px; opacity: .6; margin-top: 18px; }
+  .card .fine a { color: inherit; }
+  .stat { font-size: 46px; font-weight: 900; color: #46ff7a; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="hud">
+  <div><div class="small">Lice zapped · score</div><div class="big" id="score">0</div></div>
+  <div class="right"><div class="small">Wave <span id="wave">1</span> · best <span id="best">0</span></div>
+    <div class="small">Fish welfare <span id="welfare">100%</span></div></div>
+  <div class="meter"><span>LICE / FISH <b id="liceLevel">0.00</b></span><div class="track"><div id="liceBar"></div></div><span>LIMIT</span></div>
+</div>
+<div id="toast" class="toast"></div>
+<div class="hint">Tap a louse to laser it · drag to move the robot</div>
+
+<div id="start" class="panel">
+  <div class="card">
+    <h1>Pen <span>Patrol</span></h1>
+    <p>Sea lice are eating farmed salmon. You run an underwater laser robot that hangs on a cable in the pen.</p>
+    <ul>
+      <li><b>Tap an orange louse</b>. The robot rides its cable to that depth and fires.</li>
+      <li><b>Don't tap the fish itself</b>. A laser that misses the louse burns the salmon.</li>
+      <li><b>Drag</b> to park the robot at a depth before the fish swim past.</li>
+      <li>Keep the pen under the lice limit. The lice breed faster every wave.</li>
+    </ul>
+    <button id="play">Dive in</button>
+    <p class="fine">Inspired by the Short "Norway Deploys 2,000 AI Laser Robots to Protect Salmon" (Dr Ben Miles). The salmon is a code-only 3D model rebuilt from one frame of it with img2threejs.</p>
+  </div>
+</div>
+
+<div id="over" class="panel hidden">
+  <div class="card">
+    <h1>Round <span>over</span></h1>
+    <p id="overWhy"></p>
+    <div class="small">Score</div><div class="stat" id="overScore">0</div>
+    <div class="small">Best <span id="overBest">0</span></div>
+    <button id="again">Again</button>
+  </div>
+</div>
+
+<script src="assets/pen-patrol/game.js"></script>
+</body>
+</html>
