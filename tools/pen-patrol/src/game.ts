@@ -5,10 +5,14 @@
 // are the game's targets: each is a separate, detachable node in sculptRuntime, so the game only
 // switches them on (an infestation) and knocks them off (a hit).
 //
-// The laser robot is NOT from a frame (no frame of it was available); it is built here from
-// primitives, as a generic submerged camera-and-laser unit hanging on a cable.
+// The laser robot (robot.ts) is built from primitives to match the storyboard frames in
+// tools/pen-patrol/frames/: a tall black column on a cable with an LED grid, a lens and a blue rim glow.
+//
+// Two ways to play: arcade (touch: tap the lice) and therapy (camera: each prescribed repetition, counted by
+// MediaPipe pose as in the momsaic suite, fires the laser). therapy/mode.ts drives the second through `game`.
 import * as THREE from 'three';
 import { createAtlanticSalmonModel } from './createAtlanticSalmonModel';
+import { buildRobot } from './robot';
 
 // ---------- tuning ---------------------------------------------------------------------------
 const FISH_COUNT = 7;
@@ -127,59 +131,17 @@ snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
 const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xcfeff0, size: 0.03, transparent: true, opacity: 0.6, depthWrite: false }));
 scene.add(snow);
 
-// ---------- the laser robot (procedural, not from a frame) ------------------------------------
-function buildRobot(): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'laser-robot';
-  const hull = new THREE.MeshStandardMaterial({ color: 0x2b3036, metalness: 0.6, roughness: 0.35 });
-  const trim = new THREE.MeshStandardMaterial({ color: 0xe9eef0, metalness: 0.2, roughness: 0.4 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.7, 24), hull);
-  body.rotation.z = Math.PI / 2; // lies horizontally, lens facing -X (toward the fish)
-  g.add(body);
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.08, 24), trim);
-  band.rotation.z = Math.PI / 2;
-  band.position.x = 0.12;
-  g.add(band);
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.25, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshPhysicalMaterial({ color: 0x0b1a20, metalness: 0, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.85 }),
-  );
-  dome.rotation.z = Math.PI / 2;
-  dome.position.x = -0.35;
-  g.add(dome);
-  const lens = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshBasicMaterial({ color: 0x46ff7a }));
-  lens.position.set(-0.47, 0.05, 0);
-  lens.name = 'lens';
-  g.add(lens);
-  const cam1 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: 0x8fd3ff }));
-  cam1.position.set(-0.44, -0.09, 0.07);
-  g.add(cam1);
-  for (const s of [-1, 1]) {
-    const thr = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.22, 16), hull);
-    thr.rotation.z = Math.PI / 2;
-    thr.position.set(0.15, 0, s * 0.31);
-    g.add(thr);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 8, 16), trim);
-    ring.rotation.y = Math.PI / 2;
-    ring.position.set(0.26, 0, s * 0.31);
-    g.add(ring);
-  }
-  const led = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.02, 0.02), new THREE.MeshBasicMaterial({ color: 0x46ff7a }));
-  led.position.set(0, 0.255, 0);
-  led.name = 'led';
-  g.add(led);
-  const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 12, 6), new THREE.MeshStandardMaterial({ color: 0x111111 }));
-  cable.position.y = 6.2;
-  g.add(cable);
-  return g;
-}
+// ---------- the laser robot (robot.ts, built to match the source frames) -----------------------
 const robot = buildRobot();
 let ROBOT_X = 1.0;
 const ROBOT_Z = 1.1;
 robot.position.set(ROBOT_X, 0, ROBOT_Z);
-robot.scale.setScalar(0.8);
+robot.scale.setScalar(0.85);
 scene.add(robot);
 const lens = robot.getObjectByName('lens')!;
+const lensGlow = robot.getObjectByName('lensGlow') as THREE.Sprite;
+const leds = robot.getObjectByName('leds') as THREE.Group;
+const ledMat = (leds.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
 
 // Reach band: a faint green slab showing the heights the laser can reach right now.
 const reach = new THREE.Mesh(
@@ -339,6 +301,13 @@ const state = {
   beamT: 0,
   welfare: 100,
   combo: 0,
+  mode: 'arcade' as 'arcade' | 'therapy',
+};
+// Therapy mode: the movement drives the robot instead of the finger. Set by therapy/mode.ts.
+const therapy = {
+  progress: 0, // 0 at the recorded start, 1 at the approved endpoint
+  resting: true, // paused: rest, lost tracking, or the camera needs reframing
+  target: null as { fish: Fish; louse: Louse } | null,
 };
 hud.best.textContent = String(state.best);
 
@@ -396,7 +365,7 @@ function screenOf(o: THREE.Object3D): { x: number; y: number; behind: boolean } 
 
 const raycaster = new THREE.Raycaster();
 function onTap(clientX: number, clientY: number) {
-  if (!state.running) return;
+  if (!state.running || state.mode !== 'arcade') return;
   const rect = canvas.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
@@ -489,7 +458,7 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!(e.buttons & 1) && e.pointerType === 'mouse') return;
   if (Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 14) dragging = true;
-  if (dragging && state.running) {
+  if (dragging && state.running && state.mode === 'arcade') {
     // drag anywhere: the robot follows your finger's height
     const rect = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -506,12 +475,15 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 // ---------- round flow ----------------------------------------------------------------------------
-function startRound() {
+function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
   if (!actx) {
     try { actx = new (window.AudioContext || (window as any).webkitAudioContext)(); } catch { actx = null; }
   }
   actx?.resume();
-  Object.assign(state, { running: true, score: 0, wave: 1, elapsed: 0, spawnTimer: 0.6, pending: null, welfare: 100, combo: 0, robotTargetY: 0 });
+  Object.assign(state, { running: true, score: 0, wave: 1, elapsed: 0, spawnTimer: 0.6, pending: null, welfare: 100, combo: 0, robotTargetY: 0, mode });
+  therapy.target = null;
+  therapy.progress = 0;
+  document.body.classList.toggle('therapy', mode === 'therapy');
   for (const f of fishes) {
     for (const l of f.lice) { l.on = false; l.node.visible = false; }
     respawnFish(f, true);
@@ -533,14 +505,134 @@ function endRound(why: string) {
   hud.overScore.textContent = String(state.score);
   hud.overBest.textContent = String(state.best);
   hud.overWhy.textContent = why;
+  $('overTitle').innerHTML = 'Round <span>over</span>';
+  $('overScoreLabel').textContent = 'Score';
   hud.over.classList.remove('hidden');
   tone(400, 80, 0.6, 'triangle', 0.1);
   buzz([80, 60, 160]);
 }
 
-$('play').addEventListener('click', startRound);
-$('again').addEventListener('click', startRound);
+$('play').addEventListener('click', () => startRound('arcade'));
+$('again').addEventListener('click', () => startRound('arcade'));
 document.addEventListener('visibilitychange', () => { if (document.hidden) last = 0; });
+
+// ---------- therapy mode -----------------------------------------------------------------------------
+// Nothing here can be lost: no welfare, no lice limit, no clock. The pen keeps a few lice on show, the robot
+// tracks the nearest one by itself, the movement's progress charges the lens, and each counted repetition
+// fires. A rest pauses the lice too.
+function louseOnShow(l: Louse, f: Fish): boolean {
+  if (!l.on || l.side !== facingSide(f)) return false;
+  const s = screenOf(l.mesh);
+  return !s.behind && s.x > 24 && s.x < canvas.clientWidth - 60 && s.y > 90 && s.y < canvas.clientHeight - 150;
+}
+function pickTarget(): { fish: Fish; louse: Louse } | null {
+  let best: { fish: Fish; louse: Louse; d: number } | null = null;
+  for (const f of fishes) for (const l of f.lice) {
+    if (!louseOnShow(l, f)) continue;
+    const d = Math.abs(l.mesh.getWorldPosition(tmp).y - robot.position.y) + Math.abs(f.root.position.x - ROBOT_X) * 0.15;
+    if (!best || d < best.d) best = { fish: f, louse: l, d };
+  }
+  return best && { fish: best.fish, louse: best.louse };
+}
+function therapyTick(dt: number) {
+  if (!therapy.resting) {
+    state.spawnTimer -= dt;
+    let onShow = 0;
+    for (const f of fishes) for (const l of f.lice) if (louseOnShow(l, f)) onShow++;
+    if (state.spawnTimer <= 0 && (onShow < 3 || liceTotal() < fishes.length)) { state.spawnTimer = 2.5; spawnLouse(); }
+  }
+  const t = therapy.target;
+  if (!t || !louseOnShow(t.louse, t.fish)) therapy.target = pickTarget();
+  if (therapy.target) state.robotTargetY = THREE.MathUtils.clamp(therapy.target.louse.mesh.getWorldPosition(tmp).y, PEN_BOTTOM, PEN_TOP);
+}
+// A counted repetition. Always lands: the target is re-picked if it swam off, and one is put on a fish if none
+// is showing. Returns true if a louse was zapped.
+function therapyFire(): boolean {
+  if (!state.running) return false;
+  if (!therapy.target || !louseOnShow(therapy.target.louse, therapy.target.fish)) therapy.target = pickTarget();
+  if (!therapy.target) { spawnLouse(); spawnLouse(); therapy.target = pickTarget(); }
+  if (!therapy.target) { toast('Rep counted'); return false; }
+  const { fish, louse } = therapy.target;
+  fire({ fish, louse, point: louse.mesh.getWorldPosition(new THREE.Vector3()) });
+  therapy.target = null;
+  return true;
+}
+function stopRound() { state.running = false; state.pending = null; therapy.target = null; }
+
+// ---------- tracking overlay (frames 00:54 "recognition software", 00:57 "working distance") ---------
+// Red boxes on every louse the robot's camera can see, white corner brackets and a range line on the fish
+// it is aiming at, and in therapy mode a green ring that fills as the movement approaches the endpoint.
+const fx = $('fx') as HTMLCanvasElement;
+const fxc = fx.getContext('2d')!;
+const fishBox = new THREE.Box3().setFromObject(template);
+fishBox.min.multiplyScalar(1.75); fishBox.max.multiplyScalar(1.75);
+const corner = new THREE.Vector3();
+const SENSOR_RANGE = 1.8; // world units above/below the robot that its camera covers
+function drawTracking(now: number) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (fx.width !== Math.round(W * dpr) || fx.height !== Math.round(H * dpr)) { fx.width = Math.round(W * dpr); fx.height = Math.round(H * dpr); }
+  fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fxc.clearRect(0, 0, W, H);
+  if (!state.running) return;
+  fxc.lineWidth = 1.5;
+  fxc.strokeStyle = 'rgba(255,74,74,.9)';
+  for (const f of fishes) {
+    if (Math.abs(f.root.position.y - robot.position.y) > SENSOR_RANGE) continue;
+    const side = facingSide(f);
+    for (const l of f.lice) {
+      if (!l.on || l.side !== side) continue;
+      const s = screenOf(l.mesh);
+      if (s.behind) continue;
+      fxc.strokeRect(s.x - 9, s.y - 9, 18, 18);
+    }
+  }
+  const aim = state.pending ? { fish: state.pending.fish, louse: state.pending.louse } : therapy.target;
+  if (!aim) return;
+  // corner brackets around the target fish
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  aim.fish.root.updateMatrixWorld();
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? fishBox.max.x : fishBox.min.x, i & 2 ? fishBox.max.y : fishBox.min.y, i & 4 ? fishBox.max.z : fishBox.min.z)
+      .applyMatrix4(aim.fish.root.matrixWorld).project(camera);
+    const sx = (corner.x * 0.5 + 0.5) * W, sy = (-corner.y * 0.5 + 0.5) * H;
+    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+  }
+  const pad = 8, k = Math.min(18, (x1 - x0) / 4);
+  x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  fxc.strokeStyle = 'rgba(255,255,255,.92)';
+  fxc.lineWidth = 2.5;
+  fxc.beginPath();
+  for (const [cx, cy, dx, dy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
+    fxc.moveTo(cx + dx * k, cy); fxc.lineTo(cx, cy); fxc.lineTo(cx, cy + dy * k);
+  }
+  fxc.stroke();
+  // range line from the lens to the louse, labelled in metres (world units)
+  const from = screenOf(lens);
+  const tgt = aim.louse ? screenOf(aim.louse.mesh) : { x: (x0 + x1) / 2, y: (y0 + y1) / 2, behind: false };
+  const dist = lens.getWorldPosition(new THREE.Vector3()).distanceTo(aim.louse ? aim.louse.mesh.getWorldPosition(tmp) : aim.fish.root.position);
+  fxc.setLineDash([4, 5]);
+  fxc.lineWidth = 1.2;
+  fxc.strokeStyle = 'rgba(255,255,255,.55)';
+  fxc.beginPath(); fxc.moveTo(from.x, from.y); fxc.lineTo(tgt.x, tgt.y); fxc.stroke();
+  fxc.setLineDash([]);
+  fxc.fillStyle = '#fff';
+  fxc.font = '700 15px system-ui, sans-serif';
+  fxc.textAlign = 'center';
+  fxc.fillText(`${dist.toFixed(1)}m`, (from.x + tgt.x) / 2, (from.y + tgt.y) / 2 - 8);
+  if (state.mode === 'therapy' && aim.louse) {
+    fxc.strokeStyle = therapy.resting ? 'rgba(255,255,255,.35)' : '#5dff8c';
+    fxc.lineWidth = 4;
+    fxc.beginPath();
+    fxc.arc(tgt.x, tgt.y, 17, -Math.PI / 2, -Math.PI / 2 + Math.max(0.001, therapy.progress) * Math.PI * 2);
+    fxc.stroke();
+    if (!therapy.resting && therapy.progress > 0.84) { // endpoint band reached: the lock pulses
+      fxc.strokeStyle = `rgba(93,255,140,${0.4 + 0.4 * Math.sin(now * 14)})`;
+      fxc.lineWidth = 2;
+      fxc.beginPath(); fxc.arc(tgt.x, tgt.y, 24, 0, Math.PI * 2); fxc.stroke();
+    }
+  }
+}
 
 // ---------- loop ------------------------------------------------------------------------------------
 function resize() {
@@ -551,7 +643,9 @@ function resize() {
   // portrait phones: pull back a little so the pen still shows several fish across
   camera.fov = w < h ? 62 : 50;
   camera.updateProjectionMatrix();
-  ROBOT_X = visibleHalfWidth(ROBOT_Z) - 0.36;
+  // keep the robot fully on screen: at least 0.32 units or 36 px in from the right edge, whichever is more
+  const pxPerUnit = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.position.z - ROBOT_Z));
+  ROBOT_X = visibleHalfWidth(ROBOT_Z) - Math.max(0.32, 36 / pxPerUnit);
   robot.position.x = ROBOT_X;
 }
 window.addEventListener('resize', resize);
@@ -605,7 +699,8 @@ function frame(t: number) {
   robot.position.x = ROBOT_X + Math.sin(now * 1.3) * 0.02;
   reach.position.y = robot.position.y;
 
-  if (state.running) {
+  if (state.running && state.mode === 'therapy') therapyTick(dt);
+  else if (state.running) {
     state.elapsed += dt;
     const wave = 1 + Math.floor(state.elapsed / 25);
     if (wave !== state.wave) { state.wave = wave; toast(`Wave ${wave} — lice are breeding faster`); tone(300, 900, 0.3, 'triangle', 0.06); updateHud(); }
@@ -666,13 +761,19 @@ function frame(t: number) {
     fl.o.scale.multiplyScalar(1 - dt * 0.6);
     if (fl.life <= 0) { scene.remove(fl.o); falling.splice(i, 1); }
   }
-  const led = robot.getObjectByName('led') as THREE.Mesh;
-  (led.material as THREE.MeshBasicMaterial).color.setHex(state.pending ? (Math.sin(now * 30) > 0 ? 0xffffff : 0x46ff7a) : 0x46ff7a);
+  const locking = !!state.pending || (state.mode === 'therapy' && therapy.progress > 0.05 && !therapy.resting);
+  ledMat.color.setHex(locking ? (Math.sin(now * 30) > 0 ? 0xffffff : 0x7fe0ff) : 0xdff1ff);
+  (lensGlow.material as THREE.SpriteMaterial).opacity = Math.max(state.beamT / 0.3, state.mode === 'therapy' && !therapy.resting ? therapy.progress * 0.8 : 0);
+
+  drawTracking(now);
 
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
 updateHud();
 
+// The interface therapy/mode.ts uses.
+export const game = { startRound, stopRound, therapy, therapyFire, toast, tone, buzz, get score() { return state.score; } };
+
 // test hook for automated checks (no effect on play)
-(window as any).__penPatrol = { beam, robot, state, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };
+(window as any).__penPatrol = { beam, robot, state, therapy, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };

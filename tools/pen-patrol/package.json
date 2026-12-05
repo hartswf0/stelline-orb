@@ -3,7 +3,7 @@
   "private": true,
   "description": "Builds assets/pen-patrol/game.js (three.js + img2threejs salmon factory + game) for pen-patrol.html",
   "scripts": {
-    "build": "esbuild src/game.ts --bundle --minify --format=iife --target=es2019 --outfile=../../assets/pen-patrol/game.js"
+    "build": "esbuild src/main.ts --bundle --minify --format=iife --target=es2020 --outfile=../../assets/pen-patrol/game.js"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

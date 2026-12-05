@@ -2,9 +2,13 @@
 
 **Play:** [`pen-patrol.html`](../pen-patrol.html). It's built for phones (portrait or landscape) and also works with a mouse.
 
+There are two ways to play:
+- **Arcade (touch).** Tap the lice.
+- **Therapy (camera).** A clinician-prescribed exercise, counted by MediaPipe pose on the phone, fires the laser. It follows the momsaic therapy suite ([Creekkeeper](https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch), [Riffle](https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch)). See [Therapy mode](#therapy-mode).
+
 **Source video:** the YouTube Short *"Norway Deploys 2,000 AI Laser Robots to Protect Salmon"* (Dr Ben Miles, `4tZxbfxT3w8`). Underwater robots ride a cable in a salmon net pen, spot sea lice with a camera and shoot them off with a laser.
 
-## The game
+## The game (arcade)
 
 - **Tap an orange louse.** The robot slides along its cable to that depth and fires when it's level with the louse. If the fish has turned that flank away or the louse is gone by then, the shot is lost ("It got away").
 - **Tap a fish where there's no louse** and the laser burns the fish: fish welfare drops 12%. At 0% welfare the round ends.
@@ -23,7 +27,20 @@ YouTube refused to let the video be downloaded from the build machine (its "sign
 | `sd2` / `oar2` | The Stingray facility on a snowy quay | Not used |
 | `sd3` / `frame0` | The presenter | Not used |
 
-**There is no frame of the laser robot.** The robot in the game is a generic submerged camera-and-laser unit built from primitives in [`game.ts`](../tools/pen-patrol/src/game.ts). It's an invention, not a reconstruction, and it carries no company's branding.
+**More frames, later.** The momsaic suite's Lousewatch page publishes a contact sheet of 12 storyboard frames from the same Short, including the robot. They are cropped into [`tools/pen-patrol/frames/`](../tools/pen-patrol/frames/), with a table of what each one was used for. The robot and the tracking overlay are now built from them:
+- **Robot** ([`robot.ts`](../tools/pen-patrol/src/robot.ts)), from frames 00:36, 00:42 and 00:45:
+  - a rounded black column, about 3.3 : 1, hung from a top cap on a thin cable;
+  - side rails, a 2 × 3 LED grid, a lens port and a lower round port;
+  - a blue rim glow.
+- **Tracking overlay** (`drawTracking` in [`game.ts`](../tools/pen-patrol/src/game.ts)), from frames 00:54, 00:57 and 01:08:
+  - red boxes on every louse within the robot's camera range;
+  - white corner brackets around the target fish;
+  - a dashed range line labelled in metres;
+  - a green shot.
+
+The robot is built from primitives. It's a look-alike of a generic device in a low-resolution storyboard, with no maker's name or markings. It did **not** go through img2threejs: the crops are about 100 × 180 px, too small for the reference-admission gate.
+
+The page also links all 95 frames (a ZIP and a PDF) on another host, `lousewatch-fjord.cool-radio.chatgpt.site`. That host was blocked from the build machine, so the full set wasn't used.
 
 ## The salmon: img2threejs
 
@@ -64,6 +81,33 @@ The salmon is the code-only factory [`createAtlanticSalmonModel.ts`](../tools/pe
 
 **In the game the lice are tinted brighter orange and drawn 2.3× larger** than in the factory, so they can be seen and tapped on a phone. Their positions on the body are the factory's.
 
+## Therapy mode
+
+**Start screen → *Therapy · camera*.** Suite pages can link straight in with a prefilled sheet, e.g. `pen-patrol.html?mode=therapy&exercise=knee&side=left&reps=8&hold=0`. The approval box is never prefilled.
+
+It's built to behave exactly like the suite, so a repetition counts here as it does in Creekkeeper:
+
+| | Pen Patrol | Taken from |
+|---|---|---|
+| **Exercises** | Seated knee extension, heel slide, seated hip flexion, ankle movement; left or right | Creekkeeper `theory.js` `EXERCISES` (same joints) |
+| **Rep recognition** | Joint angle → START → OUT → HOLD → RETURN, confirm 240 ms, endpoint band 0.84–1.18, past 1.28 resets (no extra credit for going further) | [`therapy/theory.ts`](../tools/pen-patrol/src/therapy/theory.ts) is a line-for-line TypeScript port of Creekkeeper's `theory.js` (`hartswf0/momsaic` @ `45fc49a`) |
+| **Pose model** | `@mediapipe/tasks-vision` 0.10.21, PoseLandmarker *lite*, VIDEO mode, from jsDelivr; GPU, falling back to CPU | Same pins as Creekkeeper and Riffle; GPU → CPU fallback as in Riffle |
+| **Prescription** | Helper enters exercise, side, reps (1–30), hold (0–10 s) and must tick *"The treating clinician approved…"* | Creekkeeper's prescribe screen |
+| **Calibration** | Helper frames the joints (chips turn green), then records the player's start and approved endpoint from 6–12 steady samples; the two must differ clearly | Creekkeeper `capture` / `calibration` |
+| **Safeguards** | Lost tracking or a frame gap pauses the count; a moved camera or an interrupted app asks for a reframe and keeps the count; camera off after 5 idle minutes or 30 in all; wake lock while the camera is on; optional spoken prompts | Creekkeeper `app.js` |
+| **Done screen** | "n / N game-detected repetitions … This is not a medical assessment." A short record (date, exercise, side, n / N) is kept in `localStorage` (`penPatrolSessions`), nothing uploaded | Creekkeeper's done screen |
+
+In the pen, therapy mode has nothing to lose:
+- There's no fish welfare, no lice limit and no clock.
+- The pen keeps a few lice in view, and the robot tracks the nearest one by itself.
+- The green ring around the target fills as the movement approaches the endpoint, and pulses in the endpoint band.
+- Each counted repetition fires the laser and zaps that louse. If no louse is in view, one is put on a fish first, so a rep always lands.
+- Taps on the pen are ignored, because the player is across the room. **Rest** pauses everything.
+
+The camera preview stays docked in the top-left corner during play, with the skeleton drawn on it.
+
+`?sim=1` swaps the camera and model for a synthetic body that holds the start pose, then the end pose, then repeats the exercise. The whole flow can be played and tested without a camera. `?mpbase=` and `?mpmodel=` point at a local copy of the SDK and model.
+
 ## Build
 
 ```bash
@@ -76,7 +120,21 @@ The factory needs three r187's ES modules. The repo's vendored `assets/three.min
 
 ## Checked
 
-Checked in headless Chromium with phone emulation (iPhone 13, Pixel 7, iPhone 13 landscape), using real touch taps:
+**Therapy mode** (headless Chromium, iPhone 13 portrait and landscape):
+- `?sim=1`, start to finish:
+  - the sheet refuses to start without values, then without the approval tick;
+  - the start and endpoint record;
+  - three repetitions (with a 1 s hold) pass through Start, Move, Hold and Return;
+  - each one fires and zaps a louse (score 60 = 10 + 20 + 30);
+  - the done screen reads "3 / 3 game-detected repetitions …" and the session record is written;
+  - Home, then arcade, works afterwards.
+- No page errors.
+
+**The real MediaPipe path** (Pixel 7, Chromium fake camera): the 0.10.21 SDK (from npm, served locally because jsDelivr was blocked from the build machine) and the real `pose_landmarker_lite` model loaded in about 7 s, and pose inference ran on every frame. With no person in the fake camera's picture, the app showed "Show required joints" and kept *Record* disabled, as it should. The right-side joint ids came out as 12/24/26. Hiding the page stopped the camera and asked for a retry.
+
+**Not checked:** counting a real person's movement. The fake camera has no person in it. The counting logic is a port of Creekkeeper's and was exercised through the synthetic body.
+
+**Arcade** (headless Chromium with phone emulation: iPhone 13, Pixel 7, iPhone 13 landscape), using real touch taps:
 - No page errors.
 - Taps on lice zap them, and the combo builds.
 - Firing at a bare fish takes 12% welfare.
