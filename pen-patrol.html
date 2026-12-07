@@ -20,10 +20,6 @@
   .meter { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .04em; }
   .track { flex: 1; height: 9px; border-radius: 6px; background: rgba(0,0,0,.35); overflow: hidden; border: 1px solid rgba(255,255,255,.25); }
   #liceBar { height: 100%; width: 0; background: #46ff7a; transition: width .25s, background .25s; }
-  .toast { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%) scale(.9); opacity: 0; pointer-events: none;
-    font-weight: 800; font-size: 22px; color: #9dffbb; text-shadow: 0 2px 8px rgba(0,0,0,.6); transition: opacity .15s, transform .15s; white-space: nowrap; }
-  .toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-  .toast.bad { color: #ff8f78; }
   .hint { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 12px); text-align: center; font-size: 13px;
     opacity: .8; pointer-events: none; text-shadow: 0 1px 3px rgba(0,0,0,.6); padding: 0 16px; }
   .panel { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 22px;
@@ -75,9 +71,15 @@
   .dock { position: fixed; left: 10px; top: calc(env(safe-area-inset-top) + 104px); width: min(30vw, 150px); z-index: 3; }
   .dock .cam { border-radius: 10px; }
   .dock .camlabel { font-size: 10px; padding: 2px 5px; left: 4px; top: 4px; }
-  body.therapy .hint, body.therapy .meter, body.therapy #welfareBox { display: none; }
-  #overHome { display: none; }
-  body.therapy-done #overHome { display: inline-block; }
+  .hud, .hint { visibility: hidden; }
+  body.playing .hud, body.paused .hud { visibility: visible; }
+  body.playing.show-hint .hint { visibility: visible; }
+  body.paused #pauseBtn { visibility: hidden; }
+  #pauseBtn { pointer-events: auto; font: inherit; font-size: 13px; font-weight: 700; color: #eafcff; background: rgba(3,22,28,.6);
+    border: 1px solid rgba(255,255,255,.35); border-radius: 16px; padding: 7px 14px; margin-bottom: 6px; }
+  .card button:disabled { opacity: .4; box-shadow: none; cursor: default; }
+  [hidden] { display: none !important; }
+  #overHome { background: transparent; color: #eafcff; border: 1px solid rgba(255,255,255,.35); box-shadow: none; font-size: 16px; padding: 10px 26px; margin-left: 6px; }
   body.therapy-done #again, body.therapy-done #overBestBox { display: none; }
   /* --- motion: wave banner, danger vignette, panel entrances --- */
   #banner { position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; z-index: 2; opacity: 0; }
@@ -92,14 +94,10 @@
   @keyframes throb { 50% { opacity: .55; } }
   .panel:not(.hidden) .card { animation: cardIn .45s cubic-bezier(.2,.8,.2,1) both; }
   @keyframes cardIn { from { opacity: 0; transform: translateY(18px) scale(.97); } }
-  .card h1 span { display: inline-block; animation: glow 2.6s ease-in-out infinite; }
-  @keyframes glow { 50% { text-shadow: 0 0 22px rgba(70,255,122,.8); } }
-  #play { animation: breathe 2.2s ease-in-out infinite; }
-  @keyframes breathe { 50% { box-shadow: 0 0 40px rgba(70,255,122,.85), 0 0 0 6px rgba(70,255,122,.18); } }
   .card button.link { background: none; border: 0; box-shadow: none; color: #9dffbb; font-size: 15px; padding: 8px; text-decoration: underline; text-underline-offset: 3px; }
   body.demo .hud, body.demo .hint, body.demo #danger { opacity: 0; transition: opacity .4s; }
   /* --- explainer --- */
-  .story { position: fixed; inset: 0; z-index: 6; cursor: pointer; }
+  .story { position: fixed; inset: 0; z-index: 6; }
   .story.hidden { display: none; }
   #storyCv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .story .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 70px 22px calc(env(safe-area-inset-bottom) + 58px);
@@ -116,11 +114,9 @@
   .story .sbar { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; align-items: center; gap: 12px; }
   .story .dots { flex: 1; display: flex; gap: 5px; }
   .story .dots i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; position: relative; }
-  .story .dots i.on { background: #46ff7a; }
-  #sProgWrap { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 36px); height: 2px; background: rgba(255,255,255,.08); }
-  #sProg { height: 100%; background: rgba(157,255,187,.7); transform-origin: left; transform: scaleX(0); }
+  .story .dots i::after { content: ''; position: absolute; inset: 0; background: #46ff7a; transform-origin: left; transform: scaleX(var(--p, 0)); }
+  .story button.next { background: #46ff7a; color: #062a12; border-color: #46ff7a; }
   .story button { font: inherit; font-weight: 700; font-size: 14px; color: #eafcff; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.35); border-radius: 20px; padding: 8px 16px; }
-  .story .tapnext { position: absolute; right: 18px; bottom: calc(env(safe-area-inset-bottom) + 44px); font-size: 11px; opacity: .55; pointer-events: none; }
   .figbox { width: 100%; height: 120px; display: block; margin: 4px 0 2px; }
   .tbar { display: grid; grid-template-columns: 72px 1fr; gap: 0 10px; }
   .tbar > :not(#tFig) { grid-column: 2; }
@@ -149,27 +145,20 @@
 
 <div class="hud">
   <div><div class="small">Lice zapped · score</div><div class="big" id="score">0</div></div>
-  <div class="right"><div class="small">Wave <span id="wave">1</span> · best <span id="best">0</span></div>
-    <div class="small" id="welfareBox">Fish welfare <span id="welfare">100%</span></div></div>
+  <div class="right"><button id="pauseBtn" aria-label="Pause round">Pause</button><div class="small">Wave <span id="wave">1</span></div>
+    <div class="small" id="welfareBox" hidden>Fish welfare <span id="welfare">100%</span></div></div>
   <div class="meter"><span>LICE / FISH <b id="liceLevel">0.00</b></span><div class="track"><div id="liceBar"></div></div><span>LIMIT</span></div>
 </div>
-<div id="toast" class="toast"></div>
 <div class="hint">Tap a louse to laser it · drag to move the robot</div>
 
 <div id="start" class="panel">
   <div class="card">
     <h1>Pen <span>Patrol</span></h1>
-    <p>Sea lice are eating farmed salmon. You run an underwater laser robot that hangs on a cable in the pen.</p>
-    <ul>
-      <li><b>Tap an orange louse</b>. The robot rides its cable to that depth and fires.</li>
-      <li><b>Don't tap the fish itself</b>. A laser that misses the louse burns the salmon.</li>
-      <li><b>Drag</b> to park the robot at a depth before the fish swim past.</li>
-      <li>Keep the pen under the lice limit. The lice breed faster every wave.</li>
-    </ul>
+    <p>Laser the sea lice off the salmon. Keep the pen under the limit.</p>
+    <p id="startBest" class="small" hidden></p>
     <button id="play">Dive in</button><br>
     <button id="therapyBtn" class="alt">Therapy · camera</button><br>
-    <button id="howBtn" class="link">▶ How it works (40 s)</button>
-    <p class="fine">Therapy mode plays with a clinician-prescribed exercise instead of a finger: the phone's camera counts each repetition (MediaPipe pose, on the phone) and each one fires the laser. It follows the <a href="https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch">Creekkeeper</a> and <a href="https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch">Riffle</a> therapy suite.</p>
+    <button id="howBtn" class="link">How it works · 40 s</button>
     <p class="fine">Inspired by the Short "Norway Deploys 2,000 AI Laser Robots to Protect Salmon" (Dr Ben Miles). The salmon is a code-only 3D model rebuilt from one frame of it with img2threejs.</p>
   </div>
 </div>
@@ -179,9 +168,19 @@
     <h1 id="overTitle">Round <span>over</span></h1>
     <p id="overWhy"></p>
     <div class="small" id="overScoreLabel">Score</div><div class="stat" id="overScore">0</div>
-    <div class="small" id="overBestBox">Best <span id="overBest">0</span></div>
+    <div class="small" id="overBestBox"></div>
+    <p id="overTrace" class="fine"></p>
     <button id="again">Again</button>
     <button id="overHome">Home</button>
+  </div>
+</div>
+
+<div id="pause" class="panel hidden">
+  <div class="card">
+    <h1>Paused</h1>
+    <p>The pen is holding still. Score and lice are as you left them.</p>
+    <button id="resume">Resume</button>
+    <button id="quit" class="ghost">End round</button>
   </div>
 </div>
 
@@ -201,7 +200,7 @@
     <label class="check"><input id="rxVoice" type="checkbox"><span>Spoken instructions</span></label>
     <p id="rxErr" class="msg"></p>
     <div class="row"><button id="rxBack" class="ghost">Back</button><button id="rxGo">Open camera</button></div>
-    <p class="fine">Put the phone on a stable stand about 5–8 feet away, side-on to the movement. Move the camera, not the player. Video stays on the phone. If it hurts, stop.</p>
+    <p class="fine">Counts reps the way the momsaic suite’s <a href="https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch">Creekkeeper</a> and <a href="https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch">Riffle</a> do. Put the phone on a stable stand about 5–8 feet away, side-on to the movement. Move the camera, not the player. Video stays on the phone. If it hurts, stop.</p>
   </div>
 </div>
 
@@ -229,9 +228,7 @@
 <div id="story" class="story hidden" aria-live="polite">
   <canvas id="storyCv" aria-hidden="true"></canvas>
   <div class="cap"><div class="kick" id="sKick"></div><h2 id="sTitle"></h2><p id="sBody"></p></div>
-  <div id="sProgWrap"><div id="sProg"></div></div>
-  <span class="tapnext">tap for next</span>
-  <div class="sbar"><div class="dots" id="sDots"></div><button id="sSkip">Skip</button></div>
+  <div class="sbar"><div class="dots" id="sDots"></div><button id="sSkip">Skip</button><button id="sNext" class="next">Next</button></div>
 </div>
 
 <script src="assets/pen-patrol/game.js"></script>

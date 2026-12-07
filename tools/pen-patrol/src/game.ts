@@ -28,15 +28,12 @@ const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('scene') as HTMLCanvasElement;
 const hud = {
   score: $('score'),
-  best: $('best'),
   wave: $('wave'),
   bar: $('liceBar') as HTMLElement,
   level: $('liceLevel'),
-  toast: $('toast'),
   start: $('start'),
   over: $('over'),
   overScore: $('overScore'),
-  overBest: $('overBest'),
   overWhy: $('overWhy'),
   welfare: $('welfare'),
 };
@@ -356,6 +353,7 @@ const state = {
   welfare: 100,
   combo: 0,
   mode: 'arcade' as 'arcade' | 'therapy',
+  paused: false,
 };
 // Therapy mode: the movement drives the robot instead of the finger. Set by therapy/mode.ts.
 const therapy = {
@@ -363,7 +361,6 @@ const therapy = {
   resting: true, // paused: rest, lost tracking, or the camera needs reframing
   target: null as { fish: Fish; louse: Louse } | null,
 };
-hud.best.textContent = String(state.best);
 
 function difficultySpeed() { return 1 + (state.wave - 1) * 0.12; }
 function spawnInterval() { return Math.max(0.45, 2.1 - (state.wave - 1) * 0.22); }
@@ -389,14 +386,6 @@ function spawnLouse() {
   }
 }
 
-function toast(text: string, cls = '') {
-  if (demo.active) return;
-  hud.toast.textContent = text;
-  hud.toast.className = 'toast show ' + cls;
-  clearTimeout((toast as any)._t);
-  (toast as any)._t = setTimeout(() => { hud.toast.className = 'toast'; }, 900);
-}
-
 function updateHud() {
   hud.score.textContent = String(state.score);
   hud.wave.textContent = String(state.wave);
@@ -406,7 +395,15 @@ function updateHud() {
   hud.bar.style.background = pct < 0.5 ? '#46ff7a' : pct < 0.8 ? '#ffd23f' : '#ff5a3c';
   hud.level.textContent = avg.toFixed(2);
   hud.welfare.textContent = `${Math.round(state.welfare)}%`;
+  hud.welfare.parentElement!.hidden = state.welfare >= 100; // shown only once a mistake has cost something
+  syncBody();
   danger.style.setProperty('--d', state.running && state.mode === 'arcade' ? String(Math.max(0, (pct - 0.6) / 0.4)) : '0');
+}
+// Which surface is true now: the HUD and Pause exist only while an arcade round is running or paused.
+function syncBody() {
+  const b = document.body.classList;
+  b.toggle('playing', state.running && state.mode === 'arcade' && !state.paused);
+  b.toggle('paused', state.running && state.paused);
 }
 const danger = $('danger');
 const bannerEl = $('banner');
@@ -499,8 +496,8 @@ function fire(s: Shot) {
     state.combo++;
     const pts = 10 * Math.min(5, state.combo);
     state.score += pts;
-    popText(`+${pts}`, to, '#b8ffcf', state.combo > 1 ? 24 : 20);
-    if (!demo.active && state.combo > 1) toast(`COMBO ×${Math.min(5, state.combo)}`);
+    popText(state.combo > 1 ? `+${pts} ×${Math.min(5, state.combo)}` : `+${pts}`, to, '#b8ffcf', state.combo > 1 ? 24 : 20);
+    document.body.classList.remove('show-hint'); // the first zap proves the player knows the move
     if (s.fish.lice.every((l) => !l.on)) { // the last louse on this fish: it swims on clean
       const c = s.fish.root.position.clone().add(new THREE.Vector3(0, 0.35, 0.3));
       popText('CLEAN ✓', c, '#7dffb0', 18);
@@ -518,7 +515,6 @@ function fire(s: Shot) {
     shock(to, 0.7, 0xff6a4a);
     rig.shake = 0.12;
     popText('−12% welfare', to, '#ff8f78', 16);
-    toast('Missed the louse — fish scorched!', 'bad');
     tone(180, 90, 0.25, 'square', 0.08);
     buzz([40, 40, 40]);
     if (state.welfare <= 0) endRound('Fish welfare reached 0%. A laser that hurts the salmon is worse than the lice.');
@@ -558,7 +554,9 @@ function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
     try { actx = new (window.AudioContext || (window as any).webkitAudioContext)(); } catch { actx = null; }
   }
   actx?.resume();
-  Object.assign(state, { running: true, score: 0, wave: 1, elapsed: 0, spawnTimer: 0.6, pending: null, welfare: 100, combo: 0, robotTargetY: 0, mode });
+  Object.assign(state, { running: true, paused: false, score: 0, wave: 1, elapsed: 0, spawnTimer: 0.6, pending: null, welfare: 100, combo: 0, robotTargetY: 0, mode });
+  document.body.classList.toggle('show-hint', mode === 'arcade');
+  $('pause').classList.add('hidden');
   therapy.target = null;
   therapy.progress = 0;
   document.body.classList.toggle('therapy', mode === 'therapy');
@@ -576,15 +574,20 @@ function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
 function endRound(why: string) {
   if (!state.running) return;
   state.running = false;
-  if (state.score > state.best) {
+  state.paused = false;
+  $('pause').classList.add('hidden');
+  document.body.classList.remove('show-hint');
+  const newBest = state.score > state.best;
+  if (newBest) {
     state.best = state.score;
     localStorage.setItem('penPatrolBest', String(state.best));
   }
-  hud.best.textContent = String(state.best);
   hud.overScore.textContent = String(state.score);
-  hud.overBest.textContent = String(state.best);
+  $('overBestBox').textContent = newBest ? 'New best' : state.best > 0 ? `Best ${state.best}` : '';
+  showBest();
   hud.overWhy.textContent = why;
-  $('overTitle').innerHTML = 'Round <span>over</span>';
+  $('overTrace').textContent = '';
+  $('overTitle').textContent = 'Round over';
   $('overScoreLabel').textContent = 'Score';
   hud.over.classList.remove('hidden');
   updateHud();
@@ -594,7 +597,33 @@ function endRound(why: string) {
 
 $('play').addEventListener('click', () => startRound('arcade'));
 $('again').addEventListener('click', () => startRound('arcade'));
-document.addEventListener('visibilitychange', () => { if (document.hidden) last = 0; });
+
+// Pause is the Stop for a running round: the pen freezes, nothing is lost, Resume returns exactly here.
+function pause() {
+  if (!state.running || state.mode !== 'arcade' || state.paused) return;
+  state.paused = true;
+  state.pending = null;
+  $('pause').classList.remove('hidden');
+  syncBody();
+}
+function resume() {
+  if (!state.paused) return;
+  state.paused = false;
+  $('pause').classList.add('hidden');
+  syncBody();
+}
+$('pauseBtn').addEventListener('click', pause);
+$('resume').addEventListener('click', resume);
+$('quit').addEventListener('click', () => { state.paused = false; endRound('You ended the round.'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { last = 0; pause(); } });
+
+// The start screen states a best score only once one exists.
+function showBest() {
+  const e = $('startBest');
+  e.hidden = state.best <= 0;
+  e.textContent = `Best ${state.best}`;
+}
+showBest();
 
 // ---------- therapy mode -----------------------------------------------------------------------------
 // Nothing here can be lost: no welfare, no lice limit, no clock. The pen keeps a few lice on show, the robot
@@ -630,14 +659,24 @@ function therapyTick(dt: number) {
 function therapyFire(): boolean {
   if (!state.running) return false;
   if (!therapy.target || !louseOnShow(therapy.target.louse, therapy.target.fish)) therapy.target = pickTarget();
-  if (!therapy.target) { spawnLouse(); spawnLouse(); therapy.target = pickTarget(); }
-  if (!therapy.target) { toast('Rep counted'); return false; }
+  if (!therapy.target) {
+    // no louse in view: put one on the camera-facing flank of a fish that is on screen, so the rep lands
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    const near = fishes.filter((f) => { const p = screenOf(f.root); return !p.behind && p.x > 40 && p.x < W - 80 && p.y > 110 && p.y < H - 170; })
+      .sort((a, b) => Math.abs(a.root.position.y - robot.position.y) - Math.abs(b.root.position.y - robot.position.y));
+    for (const f of near) {
+      const l = f.lice.find((x) => !x.on && x.side === facingSide(f));
+      if (l) { l.on = true; l.pop = 1; l.node.visible = true; l.node.scale.setScalar(1); break; }
+    }
+    therapy.target = pickTarget();
+  }
+  if (!therapy.target) { popText('Rep counted', lens.getWorldPosition(new THREE.Vector3()), '#b8ffcf', 18); return false; }
   const { fish, louse } = therapy.target;
   fire({ fish, louse, point: louse.mesh.getWorldPosition(new THREE.Vector3()) });
   therapy.target = null;
   return true;
 }
-function stopRound() { state.running = false; state.pending = null; therapy.target = null; }
+function stopRound() { state.running = false; state.paused = false; state.pending = null; therapy.target = null; document.body.classList.remove('show-hint'); syncBody(); }
 
 // ---------- explainer hooks (explainer.ts scripts the "How it works" sequence through these) ---------
 const demo = { active: false, boxes: 0, aim: null as { fish: Fish; louse: Louse | null } | null, hero: null as Fish | null };
@@ -833,7 +872,7 @@ let last = 0;
 function frame(t: number) {
   requestAnimationFrame(frame);
   const now = t / 1000;
-  const dt = last ? Math.min(0.05, now - last) : 0;
+  const dt = last && !state.paused ? Math.min(0.05, now - last) : 0; // paused: the pen holds still
   last = now;
 
   // environment always animates (behind the menus too)
@@ -919,7 +958,7 @@ function frame(t: number) {
       if (Math.abs(robot.position.y - targetY) < LASER_REACH * 0.35) {
         state.pending = null;
         if (s.louse && (!s.louse.on || s.louse.side !== facingSide(s.fish))) {
-          toast('It got away');
+          popText('It got away', s.fish.root.position, '#ffd38f', 16);
           state.combo = 0;
         } else {
           fire(s);
@@ -996,7 +1035,7 @@ requestAnimationFrame(frame);
 updateHud();
 
 // The interface therapy/mode.ts uses.
-export const game = { startRound, stopRound, therapy, therapyFire, toast, tone, buzz, banner, demo: demoApi, get score() { return state.score; }, get running() { return state.running; } };
+export const game = { startRound, stopRound, therapy, therapyFire, tone, buzz, banner, demo: demoApi, get score() { return state.score; }, get running() { return state.running; } };
 
 // test hook for automated checks (no effect on play)
 (window as any).__penPatrol = { beam, robot, state, therapy, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };

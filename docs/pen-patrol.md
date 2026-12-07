@@ -132,6 +132,10 @@ The camera preview stays docked in the top-left corner during play, with the ske
 
 `?sim=1` swaps the camera and model for a synthetic body that holds the start pose, then the end pose, then repeats the exercise. The whole flow can be played and tested without a camera. `?mpbase=` and `?mpmodel=` point at a local copy of the SDK and model.
 
+## Surface contract
+
+Each screen shows only what is true now, every running state has a Stop and a way back, and consequences appear at the fish they happened to. The audit, the state map and the contract are in [`pen-patrol-surface.md`](pen-patrol-surface.md). [`test/surface.cjs`](../tools/pen-patrol/test/surface.cjs) checks it: 21 checks, all passing.
+
 ## Parity with Creekkeeper
 
 `npm test` runs [`test/parity.mjs`](../tools/pen-patrol/test/parity.mjs):

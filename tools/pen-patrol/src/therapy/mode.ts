@@ -124,21 +124,37 @@ function animateRx() {
 function openPrescription() {
   game.stopRound();
   cameraOff();
-  setText('rxErr', '');
   show('rx');
+  checkRx();
   animateRx();
   say('Helper: choose the exercise and repetitions already prescribed.');
 }
 
+// "Open camera" exists as an action only once the sheet is complete; until then the line beside it says
+// exactly what is still missing.
+function missingRx(): string[] {
+  const v = (id: string) => ($(id) as HTMLInputElement).value;
+  const reps = Number(v('rxReps')), hold = Number(v('rxHold'));
+  const miss: string[] = [];
+  if (!v('rxEx')) miss.push('exercise');
+  if (!v('rxSide')) miss.push('side');
+  if (!v('rxReps') || !Number.isInteger(reps) || reps < 1 || reps > T.LIMITS.maxReps) miss.push('repetitions (1–30)');
+  if (v('rxHold') === '' || !Number.isInteger(hold) || hold < 0 || hold > 10) miss.push('hold (0–10 s)');
+  if (!($('rxOk') as HTMLInputElement).checked) miss.push('clinician approval');
+  return miss;
+}
+function checkRx() {
+  const miss = missingRx();
+  ($('rxGo') as HTMLButtonElement).disabled = miss.length > 0;
+  setText('rxErr', miss.length ? 'Still needed: ' + miss.join(', ') + '.' : '');
+}
+for (const id of ['rxEx', 'rxSide', 'rxReps', 'rxHold', 'rxOk']) { $(id).addEventListener('input', checkRx); $(id).addEventListener('change', checkRx); }
+
 function readPrescription() {
+  if (missingRx().length) { checkRx(); return; }
   const ex = ($('rxEx') as HTMLSelectElement).value, side = ($('rxSide') as HTMLSelectElement).value;
-  const repsText = ($('rxReps') as HTMLInputElement).value, holdText = ($('rxHold') as HTMLInputElement).value;
-  if (!repsText || holdText === '') { setText('rxErr', 'Enter the prescribed repetitions and hold.'); return; }
-  const config = T.prescription(ex, side, Number(repsText), Number(holdText) * 1000);
-  if (!config || !($('rxOk') as HTMLInputElement).checked) {
-    setText('rxErr', 'Choose the approved exercise, side, count and hold, and confirm the clinician’s prescription.');
-    return;
-  }
+  const config = T.prescription(ex, side, Number(($('rxReps') as HTMLInputElement).value), Number(($('rxHold') as HTMLInputElement).value) * 1000);
+  if (!config) { checkRx(); return; }
   ui.voice = ($('rxVoice') as HTMLInputElement).checked;
   session.config = config;
   sim.exercise = config.exercise;
@@ -427,6 +443,7 @@ function finish(complete: boolean) {
   logSession(done);
   setText('overTitle', complete ? 'Pen clear.' : 'Enough for now.');
   setText('overWhy', `${done} / ${total} game-detected repetitions of ${session.config ? T.EXERCISES[session.config.exercise].label.toLowerCase() : 'the exercise'}. This is not a medical assessment. Rest comfortably.`);
+  setText('overTrace', 'Saved on this phone only: date, exercise, side and count.');
   setText('overScoreLabel', 'Repetitions');
   setText('overScore', `${done} / ${total}`);
   document.body.classList.add('therapy-done');
@@ -454,7 +471,14 @@ $('calRec').addEventListener('click', recordPosition);
 $('calRetry').addEventListener('click', () => { ui.calStage = 'start'; sim.pose = 'start'; session.start = null; session.samples = []; setText('calRec', 'Record start'); openCamera(); });
 $('calBack').addEventListener('click', () => { if (ui.preserve > 0) finish(false); else { cameraOff(); show('rx'); } });
 $('tRest').addEventListener('click', rest);
-$('tEnd').addEventListener('click', () => finish(false));
+// Ending can't be undone (a resumed session would need recalibrating), so it takes a second tap within 3 s.
+let endArmed = 0;
+$('tEnd').addEventListener('click', () => {
+  if (performance.now() - endArmed < 3000) { endArmed = 0; finish(false); return; }
+  endArmed = performance.now();
+  setText('tEnd', 'Tap again to end');
+  setTimeout(() => { if (performance.now() - endArmed >= 2900) setText('tEnd', 'End'); }, 3000);
+});
 $('overHome').addEventListener('click', goHome);
 $('again').addEventListener('click', () => document.body.classList.remove('therapy', 'therapy-done'));
 

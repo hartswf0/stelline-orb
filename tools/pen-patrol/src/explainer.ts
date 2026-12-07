@@ -2,13 +2,14 @@
 //
 // Each scene moves the camera rig, scripts the hero fish, lice and robot through game.demo, and draws callouts
 // (a pulsing anchor dot, a leader line that draws out, a label that types on) over the scene. Captions build
-// word by word. Tap anywhere to jump to the next scene; Skip leaves at once. It plays once on the first visit
+// word by word. Next moves on a scene; Skip leaves at once. It plays once on the first visit
 // (unless the page was opened straight into therapy mode) and from the start screen's "How it works" button.
 import * as THREE from 'three';
 import { game } from './game';
 import { drawFigure, drawRing, repAt } from './figure';
 
 const $ = (id: string) => document.getElementById(id)!;
+const setText = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
 const root = $('story');
 const cv = $('storyCv') as HTMLCanvasElement;
 const ctx = cv.getContext('2d')!;
@@ -51,19 +52,19 @@ function wide(fyPortrait = 0.45, fyLand = 0.55) {
 
 const SCENES: Scene[] = [
   {
-    dur: 4.6, kicker: 'How it works · 1 / 8', title: 'A salmon pen in the fjord',
+    dur: 4.6, kicker: 'How it works', title: 'A salmon pen in the fjord',
     body: 'Farmed salmon circle inside a floating net pen, up to 200,000 fish in one.',
     enter() { D.cam(V(0, 2.4, 10), V(0, 0, -2), 9); setTimeout(() => D.cam(V(0, 0.3, 6.6), V(0, 0, 0), 0.7), 60); D.robotY(1.2); },
   },
   {
-    dur: 5.4, kicker: '2 / 8 · the problem', title: 'Sea lice',
+    dur: 5.4, kicker: 'The problem', title: 'Sea lice',
     body: 'Parasites about the size of a grain of rice. They graze on the salmon’s skin, and they breed fast.',
     enter() { shot(hero().clone(), 1.05, landscape() ? 0.25 : 0.5, 0.42, 1.6); },
     tick(t) { const n = D.liceOn().length; if (n < 3 && t > 0.9 + n * 0.55) D.infest(1); },
     callouts: [{ at: () => { const l = D.liceOn()[0]; return l ? D.world(l.mesh) : hero(); }, text: 'Sea louse · ~1 cm', dx: 0.18, dy: -0.2, delay: 1.4 }],
   },
   {
-    dur: 6.2, kicker: '3 / 8 · the machine', title: 'An underwater laser robot',
+    dur: 6.2, kicker: 'The machine', title: 'An underwater laser robot',
     body: 'It hangs in the pen on a cable and rides up and down. Thousands of them now patrol Norway’s pens.',
     enter() { D.robotY(0.4); shot(V(D.robotX(), 0.6, D.ROBOT_Z), 0.95, landscape() ? 0.34 : 0.62, 0.45, 1.4); },
     callouts: [
@@ -73,18 +74,18 @@ const SCENES: Scene[] = [
     ],
   },
   {
-    dur: 5, kicker: '4 / 8 · it looks', title: 'It finds every louse',
+    dur: 5, kicker: 'It looks', title: 'It finds every louse',
     body: 'Recognition software scans each passing fish and boxes the lice it can see.',
     enter() { wide(); D.infest(1); },
     tick(t) { D.demo.boxes = Math.min(1, Math.max(0, (t - 0.8) / 2.2)); },
   },
   {
-    dur: 4.6, kicker: '5 / 8 · it aims', title: 'It locks on',
+    dur: 4.6, kicker: 'It aims', title: 'It locks on',
     body: 'The robot rides to the louse’s depth and aims from about two metres away.',
     enter() { shotLice = D.liceOn(); const l = shotLice[0]; if (l) { D.robotY(D.world(l.mesh).y); D.demo.aim = { fish: D.demo.hero!, louse: l } as any; } },
   },
   {
-    dur: 5, kicker: '6 / 8 · it fires', title: 'A green pulse',
+    dur: 5, kicker: 'It fires', title: 'A green pulse',
     body: 'A short laser pulse knocks the louse off. The salmon swims on.',
     enter() { fired = 0; },
     tick(t) {
@@ -99,7 +100,7 @@ const SCENES: Scene[] = [
     },
   },
   {
-    dur: 6, kicker: '7 / 8 · arcade', title: 'You run the robot: tap',
+    dur: 6, kicker: 'Arcade', title: 'You run the robot: tap',
     body: 'Tap a louse and the robot fires. Miss and hit the fish, and its welfare drops.',
     enter() { wide(); D.demo.aim = null; if (D.liceOn().length < 2) D.infest(2 - D.liceOn().length); },
     draw(t, W, H) {
@@ -118,7 +119,7 @@ const SCENES: Scene[] = [
     },
   },
   {
-    dur: 9.5, kicker: '8 / 8 · therapy', title: 'Or your movement is the trigger',
+    dur: 9.5, kicker: 'Therapy', title: 'Or your movement is the trigger',
     body: 'In Therapy mode the camera counts each prescribed repetition. Start, move, hold, return: then it fires.',
     enter() { wide(0.57, 0.74); lastCycle = -1; if (D.liceOn().length < 2) D.infest(2); },
     draw(t, W, H) {
@@ -216,7 +217,8 @@ function setCaption(s: Scene) {
   }));
   body.textContent = s.body;
   for (const el of [kick, title, body]) { el.classList.remove('in'); void (el as HTMLElement).offsetWidth; el.classList.add('in'); }
-  [...dots.children].forEach((d, k) => d.classList.toggle('on', k <= i));
+  [...dots.children].forEach((d, k) => { d.classList.toggle('on', k < i); (d as HTMLElement).style.setProperty('--p', k < i ? '1' : '0'); });
+  setText('sNext', i === SCENES.length - 1 ? 'Done' : 'Next');
 }
 
 function go(n: number) {
@@ -239,7 +241,7 @@ function step(ms: number) {
   ctx.clearRect(0, 0, W, H);
   s.callouts?.forEach((c, k) => callout(c, t, W, H, k));
   s.draw?.(t, W, H);
-  ($('sProg') as HTMLElement).style.transform = `scaleX(${Math.min(1, t / s.dur)})`;
+  (dots.children[i] as HTMLElement)?.style.setProperty('--p', String(Math.min(1, t / s.dur))); // the current dot fills: one progress mark, not two
   if (t >= s.dur) go(i + 1);
 }
 
@@ -268,7 +270,7 @@ export function stop() {
 
 $('howBtn').addEventListener('click', play);
 $('sSkip').addEventListener('click', (e) => { e.stopPropagation(); stop(); });
-root.addEventListener('click', () => go(i + 1));
+$('sNext').addEventListener('click', () => go(i + 1));
 
 const Q = new URLSearchParams(location.search);
 let seen = false;
