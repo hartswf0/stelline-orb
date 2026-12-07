@@ -79,7 +79,57 @@
   #overHome { display: none; }
   body.therapy-done #overHome { display: inline-block; }
   body.therapy-done #again, body.therapy-done #overBestBox { display: none; }
+  /* --- motion: wave banner, danger vignette, panel entrances --- */
+  #banner { position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; z-index: 2; opacity: 0; }
+  #banner b { display: block; font-size: 46px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: #fff; text-shadow: 0 0 24px rgba(70,255,122,.7); }
+  #banner span { display: block; font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #9dffbb; margin-top: 4px; }
+  #banner.go { animation: bannerIn 1.9s cubic-bezier(.2,.8,.2,1) both; }
+  #banner.go b { animation: bannerTrack 1.9s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes bannerIn { 0% { opacity: 0; transform: scale(1.35); filter: blur(6px); } 14% { opacity: 1; transform: scale(1); filter: blur(0); } 78% { opacity: 1; } 100% { opacity: 0; transform: translateY(-24px); } }
+  @keyframes bannerTrack { 0% { letter-spacing: .5em; } 30% { letter-spacing: .04em; } }
+  #danger { --d: 0; position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 calc(40px + 90px * var(--d)) rgba(255,60,40,calc(.55 * var(--d)));
+    animation: throb 0.9s ease-in-out infinite; z-index: 1; }
+  @keyframes throb { 50% { opacity: .55; } }
+  .panel:not(.hidden) .card { animation: cardIn .45s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes cardIn { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+  .card h1 span { display: inline-block; animation: glow 2.6s ease-in-out infinite; }
+  @keyframes glow { 50% { text-shadow: 0 0 22px rgba(70,255,122,.8); } }
+  #play { animation: breathe 2.2s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: 0 0 40px rgba(70,255,122,.85), 0 0 0 6px rgba(70,255,122,.18); } }
+  .card button.link { background: none; border: 0; box-shadow: none; color: #9dffbb; font-size: 15px; padding: 8px; text-decoration: underline; text-underline-offset: 3px; }
+  body.demo .hud, body.demo .hint, body.demo #danger { opacity: 0; transition: opacity .4s; }
+  /* --- explainer --- */
+  .story { position: fixed; inset: 0; z-index: 6; cursor: pointer; }
+  .story.hidden { display: none; }
+  #storyCv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .story .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 70px 22px calc(env(safe-area-inset-bottom) + 58px);
+    background: linear-gradient(to top, rgba(3,22,28,.94) 40%, rgba(3,22,28,0)); pointer-events: none; }
+  .story .kick { font-size: 11px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: #46ff7a; }
+  .story h2 { font-size: clamp(26px, 7vw, 40px); font-weight: 900; line-height: 1.05; margin: 6px 0 8px; }
+  .story h2 span { display: inline-block; opacity: 0; }
+  .story h2.in span { animation: wordUp .5s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes wordUp { from { opacity: 0; transform: translateY(18px) rotate(2deg); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+  .story .kick.in { animation: fadeIn .4s both; }
+  .story p.in { animation: fadeIn .6s .45s both; }
+  .story p { font-size: 15px; line-height: 1.45; opacity: .9; max-width: 560px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } }
+  .story .sbar { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; align-items: center; gap: 12px; }
+  .story .dots { flex: 1; display: flex; gap: 5px; }
+  .story .dots i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; position: relative; }
+  .story .dots i.on { background: #46ff7a; }
+  #sProgWrap { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 36px); height: 2px; background: rgba(255,255,255,.08); }
+  #sProg { height: 100%; background: rgba(157,255,187,.7); transform-origin: left; transform: scaleX(0); }
+  .story button { font: inherit; font-weight: 700; font-size: 14px; color: #eafcff; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.35); border-radius: 20px; padding: 8px 16px; }
+  .story .tapnext { position: absolute; right: 18px; bottom: calc(env(safe-area-inset-bottom) + 44px); font-size: 11px; opacity: .55; pointer-events: none; }
+  .figbox { width: 100%; height: 120px; display: block; margin: 4px 0 2px; }
+  .tbar { display: grid; grid-template-columns: 72px 1fr; gap: 0 10px; }
+  .tbar > :not(#tFig) { grid-column: 2; }
+  #tFig { grid-column: 1; grid-row: 1 / span 4; width: 72px; height: 100%; min-height: 80px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
   @media (orientation: landscape) and (max-height: 560px) {
+    .story .cap { left: auto; width: 52vw; padding-top: 30px; background: linear-gradient(to left, rgba(3,22,28,.94) 60%, rgba(3,22,28,0)); top: 0; display: flex; flex-direction: column; justify-content: flex-end; }
+    .story h2 { font-size: 26px; }
+    .figbox { height: 90px; }
     .tbar { left: auto; width: 46vw; }
     .form { max-width: 560px; }
     #cal .card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; max-width: 760px; align-items: center; }
@@ -94,6 +144,8 @@
 <body>
 <canvas id="scene"></canvas>
 <canvas id="fx" aria-hidden="true"></canvas>
+<div id="danger" aria-hidden="true"></div>
+<div id="banner" aria-hidden="true"><b></b><span></span></div>
 
 <div class="hud">
   <div><div class="small">Lice zapped · score</div><div class="big" id="score">0</div></div>
@@ -115,7 +167,8 @@
       <li>Keep the pen under the lice limit. The lice breed faster every wave.</li>
     </ul>
     <button id="play">Dive in</button><br>
-    <button id="therapyBtn" class="alt">Therapy · camera</button>
+    <button id="therapyBtn" class="alt">Therapy · camera</button><br>
+    <button id="howBtn" class="link">▶ How it works (40 s)</button>
     <p class="fine">Therapy mode plays with a clinician-prescribed exercise instead of a finger: the phone's camera counts each repetition (MediaPipe pose, on the phone) and each one fires the laser. It follows the <a href="https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch">Creekkeeper</a> and <a href="https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch">Riffle</a> therapy suite.</p>
     <p class="fine">Inspired by the Short "Norway Deploys 2,000 AI Laser Robots to Protect Salmon" (Dr Ben Miles). The salmon is a code-only 3D model rebuilt from one frame of it with img2threejs.</p>
   </div>
@@ -135,6 +188,7 @@
 <div id="rx" class="panel hidden">
   <div class="card form">
     <h2>Helper: the prescription</h2>
+    <canvas id="rxFig" class="figbox" aria-label="Animation of the chosen exercise: start, move, hold, return"></canvas>
     <label>Approved exercise
       <select id="rxEx"><option value="">Choose the prescribed exercise</option><option value="knee">Seated knee extension</option><option value="slide">Heel slide</option><option value="march">Seated hip flexion</option><option value="ankle">Ankle movement</option></select></label>
     <div class="two">
@@ -165,10 +219,19 @@
 
 <div id="dock" class="dock hidden"></div>
 <div id="tbar" class="tbar hidden">
+  <canvas id="tFig" aria-hidden="true"></canvas>
   <div class="phases" id="phases"><span>Start</span><span>Move</span><span>Hold</span><span>Return</span></div>
   <div class="tline"><b id="tTitle">Ready</b><span id="tCount" class="tcount">0 / 0</span></div>
   <p id="tText" aria-live="polite"></p>
   <div class="row"><button id="tRest">Rest</button><button id="tEnd">End</button></div>
+</div>
+
+<div id="story" class="story hidden" aria-live="polite">
+  <canvas id="storyCv" aria-hidden="true"></canvas>
+  <div class="cap"><div class="kick" id="sKick"></div><h2 id="sTitle"></h2><p id="sBody"></p></div>
+  <div id="sProgWrap"><div id="sProg"></div></div>
+  <span class="tapnext">tap for next</span>
+  <div class="sbar"><div class="dots" id="sDots"></div><button id="sSkip">Skip</button></div>
 </div>
 
 <script src="assets/pen-patrol/game.js"></script>

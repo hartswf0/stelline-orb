@@ -10,6 +10,7 @@
 import { game } from '../game';
 import * as T from './theory';
 import { SIM, sim, createSensor, startCamera, stopCamera, detect, drawPose } from './sensor';
+import { drawFigure, repAt } from '../figure';
 
 const INFER_MS = 115, MAX_SESSION_MS = 30 * 60 * 1000, MAX_IDLE_MS = 5 * 60 * 1000;
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
@@ -87,11 +88,45 @@ function cameraOff() {
 }
 
 // ---------- prescription -------------------------------------------------------------------------
+// The prescription card shows the chosen exercise as a looping motion graphic: start ghost, endpoint ghost,
+// the tracked joints in green and the phase chip that is active.
+const rxFig = $<HTMLCanvasElement>('rxFig');
+let rxRaf = 0;
+function animateRx() {
+  cancelAnimationFrame(rxRaf);
+  const t0 = performance.now();
+  const step = (ms: number) => {
+    if (ui.screen !== 'rx') return;
+    rxRaf = requestAnimationFrame(step);
+    const ex = (($('rxEx') as HTMLSelectElement).value || 'knee') as T.ExerciseId;
+    const hold = Math.min(3, Number(($('rxHold') as HTMLInputElement).value) || 0);
+    const r = repAt((ms - t0) / 1000, hold);
+    const dpr = Math.min(devicePixelRatio || 1, 2), w = rxFig.clientWidth, h = rxFig.clientHeight;
+    if (rxFig.width !== Math.round(w * dpr)) { rxFig.width = Math.round(w * dpr); rxFig.height = Math.round(h * dpr); }
+    const c = rxFig.getContext('2d')!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    drawFigure(c, 0, 0, w * 0.62, h, ex, r.k);
+    const labels: [string, string][] = [['START', 'Start'], ['OUT', 'Move'], ['HOLD', 'Hold'], ['RETURN', 'Return']];
+    c.textAlign = 'left';
+    labels.forEach(([id, label], i) => {
+      const on = id === r.phase, y = 10 + i * (h - 14) / 4;
+      c.fillStyle = on ? '#5dff8c' : 'rgba(255,255,255,.08)';
+      c.beginPath(); c.roundRect(w * 0.66, y, w * 0.32, (h - 14) / 4 - 5, 7); c.fill();
+      c.fillStyle = on ? '#062a12' : 'rgba(234,252,255,.75)';
+      c.font = `${on ? 800 : 600} 12px system-ui`;
+      c.fillText(label, w * 0.66 + 10, y + (h - 14) / 8 + 1);
+    });
+  };
+  rxRaf = requestAnimationFrame(step);
+}
+
 function openPrescription() {
   game.stopRound();
   cameraOff();
   setText('rxErr', '');
   show('rx');
+  animateRx();
   say('Helper: choose the exercise and repetitions already prescribed.');
 }
 
@@ -237,6 +272,14 @@ function renderPlay() {
     if (i === 2) (chips[i] as HTMLElement).hidden = s.holdMs === 0;
   }
   setText('tRest', session.needsReframe ? 'Reframe camera' : session.manualRest ? 'Resume' : 'Rest');
+  // the player's own movement, live, as the figure
+  const tf = $<HTMLCanvasElement>('tFig');
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  if (tf.width !== tf.clientWidth * dpr) { tf.width = tf.clientWidth * dpr; tf.height = tf.clientHeight * dpr; }
+  const c = tf.getContext('2d')!;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, tf.clientWidth, tf.clientHeight);
+  drawFigure(c, 0, 0, tf.clientWidth, tf.clientHeight, session.config.exercise, session.manualRest ? 0 : s.progress, { color: s.phase === 'HOLD' ? '#b8ffcf' : '#5dff8c' });
   game.therapy.resting = session.manualRest || session.needsReframe || !session.measure?.valid;
   game.therapy.progress = game.therapy.resting ? 0 : s.progress;
 }

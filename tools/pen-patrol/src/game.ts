@@ -56,6 +56,9 @@ scene.fog = new THREE.FogExp2(WATER, 0.085);
 const camera = new THREE.PerspectiveCamera(52, 1, 0.05, 60);
 camera.position.set(0, 0, 6.2);
 camera.lookAt(0, 0, 0);
+// Camera rig: everything that moves the camera (explainer shots, hit shake) sets targets here; the loop eases.
+const HOME_POS = new THREE.Vector3(0, 0, 6.2), HOME_LOOK = new THREE.Vector3(0, 0, 0);
+const rig = { pos: HOME_POS.clone(), look: HOME_LOOK.clone(), tPos: HOME_POS.clone(), tLook: HOME_LOOK.clone(), ease: 2.2, shake: 0 };
 
 scene.add(new THREE.HemisphereLight(0x9fe6ee, 0x0a2a33, 1.5));
 const sun = new THREE.DirectionalLight(0xd9fbff, 2.0);
@@ -141,7 +144,9 @@ scene.add(robot);
 const lens = robot.getObjectByName('lens')!;
 const lensGlow = robot.getObjectByName('lensGlow') as THREE.Sprite;
 const leds = robot.getObjectByName('leds') as THREE.Group;
-const ledMat = (leds.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+const ledMats = leds.children.map((c) => { const m = ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).clone(); (c as THREE.Mesh).material = m; return m; });
+const LED_ON = new THREE.Color(0xdff1ff), LED_DIM = new THREE.Color(0x2c4452), LED_LOCK = new THREE.Color(0x7fe0ff);
+let robotVel = 0;
 
 // Reach band: a faint green slab showing the heights the laser can reach right now.
 const reach = new THREE.Mesh(
@@ -152,7 +157,7 @@ reach.position.set(-1.5, 0, -1.5);
 scene.add(reach);
 
 // ---------- salmon -----------------------------------------------------------------------------
-type Louse = { mesh: THREE.Object3D; node: THREE.Object3D; on: boolean; pop: number; side: number };
+type Louse = { mesh: THREE.Object3D; node: THREE.Object3D; on: boolean; pop: number; side: number; baseZ: number; seed: number };
 type Fish = {
   root: THREE.Group;
   model: THREE.Group;
@@ -165,6 +170,7 @@ type Fish = {
   z: number;
   phase: number;
   scorch: number;
+  hold?: THREE.Vector3; // explainer: the fish stays near this point instead of swimming across
 };
 
 const template = createAtlanticSalmonModel({});
@@ -198,7 +204,7 @@ function makeFish(i: number): Fish {
     mesh.scale.multiplyScalar(2.3);
     pivot.visible = false;
     // side: +1 on the fish's left flank (+X in the model frame), -1 on its right
-    lice.push({ mesh, node: pivot, on: false, pop: 0, side: Math.sign(pivot.position.x) || 1 });
+    lice.push({ mesh, node: pivot, on: false, pop: 0, side: Math.sign(pivot.position.x) || 1, baseZ: mesh.rotation.z, seed: Math.random() * 10 });
   }
   const f: Fish = {
     root, model,
@@ -253,6 +259,54 @@ const glowTex = (() => {
 const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
 flash.scale.setScalar(0.9);
 scene.add(flash);
+
+// impact shockwave: a ring that faces the camera, grows and fades
+const ringTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.strokeStyle = 'rgba(170,255,200,1)'; g.lineWidth = 7;
+  g.shadowColor = 'rgba(90,255,140,1)'; g.shadowBlur = 12;
+  g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+  return new THREE.CanvasTexture(c);
+})();
+type Ring = { s: THREE.Sprite; life: number; max: number; size: number };
+const rings: Ring[] = [];
+function shock(at: THREE.Vector3, size = 0.9, color = 0xffffff) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTex, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
+  s.position.copy(at);
+  scene.add(s);
+  rings.push({ s, life: 0.38, max: 0.38, size });
+}
+// the green pulse travelling down the beam
+const pulse = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+pulse.scale.setScalar(0.35);
+scene.add(pulse);
+const pulseFrom = new THREE.Vector3(), pulseTo = new THREE.Vector3();
+// bubbles
+const bubbleTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d')!;
+  g.strokeStyle = 'rgba(220,255,255,.9)'; g.lineWidth = 2;
+  g.beginPath(); g.arc(16, 16, 12, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(12, 11, 3, 0, Math.PI * 2); g.fill();
+  return new THREE.CanvasTexture(c);
+})();
+type Bubble = { s: THREE.Sprite; life: number; vy: number; seed: number };
+const bubbles: Bubble[] = [];
+function bubble(at: THREE.Vector3, size = 0.05) {
+  if (bubbles.length > 70) return;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+  s.position.copy(at).add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0, (Math.random() - 0.5) * 0.1));
+  s.scale.setScalar(size * (0.6 + Math.random() * 0.8));
+  scene.add(s);
+  bubbles.push({ s, life: 2 + Math.random(), vy: 0.45 + Math.random() * 0.35, seed: Math.random() * 10 });
+}
+// floating text in world space, drawn on the overlay canvas
+type Pop = { text: string; at: THREE.Vector3; born: number; t: number; color: string; size: number };
+const pops: Pop[] = [];
+function popText(text: string, at: THREE.Vector3, color = '#b8ffcf', size = 20) { pops.push({ text, at: at.clone(), born: performance.now() / 1000, t: 0, color, size }); }
 
 type Spark = { p: THREE.Mesh; v: THREE.Vector3; life: number };
 const sparks: Spark[] = [];
@@ -336,6 +390,7 @@ function spawnLouse() {
 }
 
 function toast(text: string, cls = '') {
+  if (demo.active) return;
   hud.toast.textContent = text;
   hud.toast.className = 'toast show ' + cls;
   clearTimeout((toast as any)._t);
@@ -351,6 +406,16 @@ function updateHud() {
   hud.bar.style.background = pct < 0.5 ? '#46ff7a' : pct < 0.8 ? '#ffd23f' : '#ff5a3c';
   hud.level.textContent = avg.toFixed(2);
   hud.welfare.textContent = `${Math.round(state.welfare)}%`;
+  danger.style.setProperty('--d', state.running && state.mode === 'arcade' ? String(Math.max(0, (pct - 0.6) / 0.4)) : '0');
+}
+const danger = $('danger');
+const bannerEl = $('banner');
+function banner(title: string, sub = '') {
+  bannerEl.querySelector('b')!.textContent = title;
+  bannerEl.querySelector('span')!.textContent = sub;
+  bannerEl.classList.remove('go');
+  void bannerEl.offsetWidth; // restart the CSS animation
+  bannerEl.classList.add('go');
 }
 
 // ---------- input ---------------------------------------------------------------------------------
@@ -418,6 +483,8 @@ function fire(s: Shot) {
   beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
   state.beamT = 0.3;
   flash.position.copy(to);
+  pulseFrom.copy(from); pulseTo.copy(to);
+  shock(from, 0.35, 0x9dffbb);
   if (s.louse && s.louse.on) {
     s.louse.on = false;
     s.louse.node.visible = false;
@@ -428,10 +495,18 @@ function fire(s: Shot) {
     scene.add(ghost);
     falling.push({ o: ghost, v: new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.3, 0.6), life: 1.2 });
     burst(to);
+    shock(to, 0.9);
     state.combo++;
     const pts = 10 * Math.min(5, state.combo);
     state.score += pts;
-    toast(state.combo > 1 ? `ZAP ×${Math.min(5, state.combo)}  +${pts}` : `ZAP  +${pts}`);
+    popText(`+${pts}`, to, '#b8ffcf', state.combo > 1 ? 24 : 20);
+    if (!demo.active && state.combo > 1) toast(`COMBO ×${Math.min(5, state.combo)}`);
+    if (s.fish.lice.every((l) => !l.on)) { // the last louse on this fish: it swims on clean
+      const c = s.fish.root.position.clone().add(new THREE.Vector3(0, 0.35, 0.3));
+      popText('CLEAN ✓', c, '#7dffb0', 18);
+      burst(s.fish.root.position, 0x7dffb0, 14);
+      shock(s.fish.root.position, 1.8, 0x7dffb0);
+    }
     tone(1800, 240, 0.18, 'sawtooth', 0.07);
     buzz(18);
   } else {
@@ -440,6 +515,9 @@ function fire(s: Shot) {
     state.welfare = Math.max(0, state.welfare - 12);
     s.fish.scorch = 1;
     burst(to, 0xff5a3c, 6);
+    shock(to, 0.7, 0xff6a4a);
+    rig.shake = 0.12;
+    popText('−12% welfare', to, '#ff8f78', 16);
     toast('Missed the louse — fish scorched!', 'bad');
     tone(180, 90, 0.25, 'square', 0.08);
     buzz([40, 40, 40]);
@@ -492,6 +570,7 @@ function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
   hud.start.classList.add('hidden');
   hud.over.classList.add('hidden');
   updateHud();
+  banner(mode === 'therapy' ? 'Therapy' : 'Wave 1', mode === 'therapy' ? 'Each repetition fires the laser' : 'Tap the orange lice');
 }
 
 function endRound(why: string) {
@@ -508,6 +587,7 @@ function endRound(why: string) {
   $('overTitle').innerHTML = 'Round <span>over</span>';
   $('overScoreLabel').textContent = 'Score';
   hud.over.classList.remove('hidden');
+  updateHud();
   tone(400, 80, 0.6, 'triangle', 0.1);
   buzz([80, 60, 160]);
 }
@@ -559,6 +639,57 @@ function therapyFire(): boolean {
 }
 function stopRound() { state.running = false; state.pending = null; therapy.target = null; }
 
+// ---------- explainer hooks (explainer.ts scripts the "How it works" sequence through these) ---------
+const demo = { active: false, boxes: 0, aim: null as { fish: Fish; louse: Louse | null } | null, hero: null as Fish | null };
+function clearLice() { for (const f of fishes) for (const l of f.lice) { l.on = false; l.node.visible = false; } }
+const demoApi = {
+  begin() {
+    stopRound();
+    Object.assign(state, { score: 0, combo: 0, welfare: 100, wave: 1 });
+    demo.active = true; demo.boxes = 0; demo.aim = null;
+    document.body.classList.add('demo');
+    clearLice();
+    const hero = fishes[0];
+    hero.dir = 1;
+    hero.root.rotation.set(0, Math.PI / 2, 0);
+    // the hero fish holds station ~2 units in front of the robot: the "2 m working distance" of frame 00:57
+    hero.hold = new THREE.Vector3(ROBOT_X - 2.1, 0.15, -0.1);
+    hero.root.position.set(ROBOT_X - 6, 0.15, -0.1);
+    hero.y = 0.15;
+    demo.hero = hero;
+    state.robotTargetY = 0.9;
+    updateHud();
+  },
+  end() {
+    demo.active = false; demo.aim = null; demo.boxes = 0;
+    document.body.classList.remove('demo');
+    if (demo.hero) { demo.hero.hold = undefined; respawnFish(demo.hero, true); demo.hero = null; }
+    clearLice();
+    demoApi.cam(HOME_POS, HOME_LOOK, 2.2);
+    state.robotTargetY = 0;
+  },
+  cam(pos: THREE.Vector3, look: THREE.Vector3, ease = 2.2) { rig.tPos.copy(pos); rig.tLook.copy(look); rig.ease = ease; },
+  // put n lice on the hero's camera-facing flank (spread along the body), returns them
+  infest(n: number): Louse[] {
+    const f = demo.hero!;
+    const side = facingSide(f);
+    const free = f.lice.filter((l) => !l.on && l.side === side);
+    const out = free.slice(0, n);
+    for (const l of out) { l.on = true; l.pop = 0; l.node.visible = true; }
+    return out;
+  },
+  liceOn(): Louse[] { return demo.hero ? demo.hero.lice.filter((l) => l.on && l.side === facingSide(demo.hero!)) : []; },
+  zap(l: Louse) { const f = demo.hero!; fire({ fish: f, louse: l, point: l.mesh.getWorldPosition(new THREE.Vector3()) }); },
+  robotY(y: number) { state.robotTargetY = y; },
+  world(o: THREE.Object3D) { return o.getWorldPosition(new THREE.Vector3()); },
+  screen(v: THREE.Vector3) {
+    tmp.copy(v).project(camera);
+    return { x: (tmp.x * 0.5 + 0.5) * canvas.clientWidth, y: (-tmp.y * 0.5 + 0.5) * canvas.clientHeight };
+  },
+  robot, lens, leds, demo, ROBOT_Z, robotX: () => ROBOT_X,
+  pop: popText,
+};
+
 // ---------- tracking overlay (frames 00:54 "recognition software", 00:57 "working distance") ---------
 // Red boxes on every louse the robot's camera can see, white corner brackets and a range line on the fish
 // it is aiming at, and in therapy mode a green ring that fills as the movement approaches the endpoint.
@@ -568,27 +699,66 @@ const fishBox = new THREE.Box3().setFromObject(template);
 fishBox.min.multiplyScalar(1.75); fishBox.max.multiplyScalar(1.75);
 const corner = new THREE.Vector3();
 const SENSOR_RANGE = 1.8; // world units above/below the robot that its camera covers
+const boxSeen = new Map<Louse, number>();
+let lastAim: object | null = null, aimAt = 0;
+function drawPops(W: number, H: number, now: number) {
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    p.t = now - p.born;
+    if (p.t > 1.1) { pops.splice(i, 1); continue; }
+    tmp.copy(p.at).project(camera);
+    const x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * H - p.t * 46;
+    const sc = p.t < 0.12 ? backOut(p.t / 0.12) : 1;
+    fxc.globalAlpha = Math.min(1, (1.1 - p.t) * 3);
+    fxc.font = `900 ${Math.round(p.size * sc)}px system-ui, sans-serif`;
+    fxc.textAlign = 'center';
+    fxc.lineWidth = 4;
+    fxc.strokeStyle = 'rgba(0,30,30,.7)';
+    fxc.strokeText(p.text, x, y);
+    fxc.fillStyle = p.color;
+    fxc.fillText(p.text, x, y);
+  }
+  fxc.globalAlpha = 1;
+}
+function backOut(t: number) { const c = 1.9; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }
 function drawTracking(now: number) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const W = canvas.clientWidth, H = canvas.clientHeight;
   if (fx.width !== Math.round(W * dpr) || fx.height !== Math.round(H * dpr)) { fx.width = Math.round(W * dpr); fx.height = Math.round(H * dpr); }
   fxc.setTransform(dpr, 0, 0, dpr, 0, 0);
   fxc.clearRect(0, 0, W, H);
-  if (!state.running) return;
-  fxc.lineWidth = 1.5;
-  fxc.strokeStyle = 'rgba(255,74,74,.9)';
-  for (const f of fishes) {
-    if (Math.abs(f.root.position.y - robot.position.y) > SENSOR_RANGE) continue;
-    const side = facingSide(f);
-    for (const l of f.lice) {
-      if (!l.on || l.side !== side) continue;
-      const s = screenOf(l.mesh);
-      if (s.behind) continue;
-      fxc.strokeRect(s.x - 9, s.y - 9, 18, 18);
+  drawPops(W, H, now);
+  if (!state.running && !demo.active) return;
+  if (demo.boxes > 0) {
+    // red recognition boxes: each one draws on (a square that closes) when its louse first enters view
+    fxc.lineWidth = 1.6;
+    fxc.strokeStyle = 'rgba(255,74,74,.92)';
+    let n = 0;
+    for (const f of fishes) {
+      if (!demo.active && Math.abs(f.root.position.y - robot.position.y) > SENSOR_RANGE) continue;
+      const side = facingSide(f);
+      for (const l of f.lice) {
+        if (!l.on || l.side !== side) continue;
+        const s = screenOf(l.mesh);
+        if (s.behind) continue;
+        const k = Math.min(1, Math.max(0, demo.boxes * 6 - n++)); // demo.boxes < 1 reveals them one by one
+        if (k <= 0) continue;
+        const seen = boxSeen.get(l) ?? now;
+        boxSeen.set(l, seen);
+        const u = Math.min(1, (now - seen) / 0.25) * k;
+        const r = 9 + (1 - u) * 10;
+        fxc.globalAlpha = u;
+        fxc.strokeRect(s.x - r, s.y - r, r * 2, r * 2);
+        fxc.globalAlpha = 1;
+      }
     }
   }
-  const aim = state.pending ? { fish: state.pending.fish, louse: state.pending.louse } : therapy.target;
+  for (const [l] of boxSeen) if (!l.on) boxSeen.delete(l);
+  const aim = demo.active ? demo.aim : state.pending ? { fish: state.pending.fish, louse: state.pending.louse } : therapy.target;
+  const aimKey = aim ? aim.louse || aim.fish : null;
+  if (aimKey !== lastAim) { lastAim = aimKey; aimAt = now; }
   if (!aim) return;
+  const snap = Math.min(1, (now - aimAt) / 0.22); // brackets fly in and snap shut
   // corner brackets around the target fish
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   aim.fish.root.updateMatrixWorld();
@@ -598,8 +768,9 @@ function drawTracking(now: number) {
     const sx = (corner.x * 0.5 + 0.5) * W, sy = (-corner.y * 0.5 + 0.5) * H;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
-  const pad = 8, k = Math.min(18, (x1 - x0) / 4);
+  const pad = 8 + (1 - snap) * 40, k = Math.min(18, (x1 - x0) / 4);
   x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+  fxc.globalAlpha = snap;
   fxc.strokeStyle = 'rgba(255,255,255,.92)';
   fxc.lineWidth = 2.5;
   fxc.beginPath();
@@ -611,16 +782,21 @@ function drawTracking(now: number) {
   const from = screenOf(lens);
   const tgt = aim.louse ? screenOf(aim.louse.mesh) : { x: (x0 + x1) / 2, y: (y0 + y1) / 2, behind: false };
   const dist = lens.getWorldPosition(new THREE.Vector3()).distanceTo(aim.louse ? aim.louse.mesh.getWorldPosition(tmp) : aim.fish.root.position);
+  const draw = Math.min(1, Math.max(0, (now - aimAt - 0.1) / 0.35)); // the range line draws from the lens out
+  fxc.globalAlpha = 1;
   fxc.setLineDash([4, 5]);
+  fxc.lineDashOffset = -now * 30;
   fxc.lineWidth = 1.2;
-  fxc.strokeStyle = 'rgba(255,255,255,.55)';
-  fxc.beginPath(); fxc.moveTo(from.x, from.y); fxc.lineTo(tgt.x, tgt.y); fxc.stroke();
+  fxc.strokeStyle = 'rgba(255,255,255,.6)';
+  fxc.beginPath(); fxc.moveTo(from.x, from.y); fxc.lineTo(from.x + (tgt.x - from.x) * draw, from.y + (tgt.y - from.y) * draw); fxc.stroke();
   fxc.setLineDash([]);
+  fxc.globalAlpha = draw;
   fxc.fillStyle = '#fff';
   fxc.font = '700 15px system-ui, sans-serif';
   fxc.textAlign = 'center';
   fxc.fillText(`${dist.toFixed(1)}m`, (from.x + tgt.x) / 2, (from.y + tgt.y) / 2 - 8);
-  if (state.mode === 'therapy' && aim.louse) {
+  fxc.globalAlpha = 1;
+  if (state.mode === 'therapy' && aim.louse && !demo.active) {
     fxc.strokeStyle = therapy.resting ? 'rgba(255,255,255,.35)' : '#5dff8c';
     fxc.lineWidth = 4;
     fxc.beginPath();
@@ -675,35 +851,58 @@ function frame(t: number) {
   for (const f of fishes) {
     f.phase += dt * (4 + f.speed * 3);
     const halfW = visibleHalfWidth(f.z) + 1.4;
-    f.root.position.x += f.dir * f.speed * dt;
+    if (f.hold) {
+      f.root.position.x += (f.hold.x + Math.sin(now * 0.35) * 0.08 - f.root.position.x) * Math.min(1, dt * 2);
+      f.root.position.z += (f.hold.z - f.root.position.z) * Math.min(1, dt * 2);
+      f.y = f.hold.y;
+    } else f.root.position.x += f.dir * f.speed * dt;
     f.root.position.y = f.y + Math.sin(f.phase * 0.25) * 0.12;
     f.root.rotation.y = (f.dir > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.sin(f.phase) * 0.06;
     if (f.tail) f.tail.rotation.y = Math.sin(f.phase) * 0.45;
     for (const p of f.pects) p.rotation.x = Math.sin(f.phase * 0.8) * 0.15;
-    for (const l of f.lice) if (l.on && l.pop < 1) { l.pop = Math.min(1, l.pop + dt * 4); l.node.scale.setScalar(0.2 + 0.8 * l.pop); }
+    for (const l of f.lice) {
+      if (!l.on) continue;
+      if (l.pop < 1) { l.pop = Math.min(1, l.pop + dt * 3); l.node.scale.setScalar(Math.max(0.05, backOut(l.pop))); }
+      l.mesh.rotation.z = l.baseZ + Math.sin(now * 7 + l.seed) * 0.28; // it grazes: a constant small wiggle
+    }
     if (f.scorch > 0) {
       f.scorch = Math.max(0, f.scorch - dt * 1.5);
       f.model.position.x = Math.sin(now * 60) * 0.03 * f.scorch;
     }
-    if (f.dir * f.root.position.x > halfW) {
+    if (!f.hold && f.dir * f.root.position.x > halfW) {
       // swam out of view: it circles the pen and comes back the other way (lice stay on it)
       f.dir *= -1;
       respawnFish(f, false);
     }
   }
 
-  // robot follows its target height along the cable
+  // robot follows its target height along the cable: it accelerates and settles instead of snapping
   const dy = state.robotTargetY - robot.position.y;
-  robot.position.y += Math.sign(dy) * Math.min(Math.abs(dy), ROBOT_SPEED * dt);
-  robot.rotation.z = THREE.MathUtils.clamp(-dy * 0.25, -0.25, 0.25);
+  const want = THREE.MathUtils.clamp(dy * 7, -ROBOT_SPEED, ROBOT_SPEED);
+  robotVel += (want - robotVel) * Math.min(1, dt * 9);
+  robot.position.y += THREE.MathUtils.clamp(robotVel * dt, -Math.abs(dy), Math.abs(dy));
+  robot.rotation.z = THREE.MathUtils.clamp(robotVel * 0.05, -0.12, 0.12) + Math.sin(now * 0.9) * 0.015; // swings on the cable
   robot.position.x = ROBOT_X + Math.sin(now * 1.3) * 0.02;
   reach.position.y = robot.position.y;
+  if (Math.abs(robotVel) > 0.4 && Math.random() < dt * 14) bubble(tmp.set(robot.position.x, robot.position.y + 0.7, robot.position.z), 0.05);
+  if (Math.random() < dt * 0.8) bubble(tmp.set((Math.random() - 0.5) * 6, PEN_BOTTOM, -1 - Math.random() * 2), 0.04);
+
+  // camera rig
+  const ce = 1 - Math.exp(-dt * rig.ease);
+  rig.pos.lerp(rig.tPos, ce);
+  rig.look.lerp(rig.tLook, ce);
+  rig.shake = Math.max(0, rig.shake - dt * 0.6);
+  camera.position.copy(rig.pos);
+  if (rig.shake > 0) camera.position.add(tmp.set(Math.sin(now * 71) * rig.shake, Math.sin(now * 53) * rig.shake, 0));
+  camera.lookAt(rig.look);
+  camera.updateMatrixWorld();
+  camFill.position.copy(camera.position);
 
   if (state.running && state.mode === 'therapy') therapyTick(dt);
   else if (state.running) {
     state.elapsed += dt;
     const wave = 1 + Math.floor(state.elapsed / 25);
-    if (wave !== state.wave) { state.wave = wave; toast(`Wave ${wave} — lice are breeding faster`); tone(300, 900, 0.3, 'triangle', 0.06); updateHud(); }
+    if (wave !== state.wave) { state.wave = wave; banner(`Wave ${wave}`, 'The lice are breeding faster'); tone(300, 900, 0.3, 'triangle', 0.06); updateHud(); }
 
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
@@ -735,6 +934,10 @@ function frame(t: number) {
 
   // effects
   if (state.beamT > 0) {
+    const life = 1 - state.beamT / 0.3; // 0 at the shot, 1 when gone
+    beam.scale.x = beam.scale.z = 1.8 - 1.4 * life;
+    (pulse.material as THREE.SpriteMaterial).opacity = life < 0.35 ? 1 : 0;
+    pulse.position.lerpVectors(pulseFrom, pulseTo, Math.min(1, life / 0.3));
     state.beamT -= dt;
     beamMat.opacity = Math.max(0, state.beamT / 0.3) * 0.8;
     coreMat.opacity = Math.max(0, state.beamT / 0.3);
@@ -743,6 +946,23 @@ function frame(t: number) {
     beamMat.opacity = 0;
     coreMat.opacity = 0;
     (flash.material as THREE.SpriteMaterial).opacity = 0;
+    (pulse.material as THREE.SpriteMaterial).opacity = 0;
+  }
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i];
+    r.life -= dt;
+    const u = 1 - r.life / r.max;
+    r.s.scale.setScalar(r.size * (0.15 + 0.85 * (1 - (1 - u) * (1 - u))));
+    (r.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - u);
+    if (r.life <= 0) { scene.remove(r.s); r.s.material.dispose(); rings.splice(i, 1); }
+  }
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    b.life -= dt;
+    b.s.position.y += b.vy * dt;
+    b.s.position.x += Math.sin(now * 3 + b.seed) * dt * 0.08;
+    (b.s.material as THREE.SpriteMaterial).opacity = Math.min(0.8, b.life);
+    if (b.life <= 0) { scene.remove(b.s); b.s.material.dispose(); bubbles.splice(i, 1); }
   }
   for (let i = sparks.length - 1; i >= 0; i--) {
     const s = sparks[i];
@@ -761,8 +981,11 @@ function frame(t: number) {
     fl.o.scale.multiplyScalar(1 - dt * 0.6);
     if (fl.life <= 0) { scene.remove(fl.o); falling.splice(i, 1); }
   }
-  const locking = !!state.pending || (state.mode === 'therapy' && therapy.progress > 0.05 && !therapy.resting);
-  ledMat.color.setHex(locking ? (Math.sin(now * 30) > 0 ? 0xffffff : 0x7fe0ff) : 0xdff1ff);
+  const locking = !!state.pending || (state.mode === 'therapy' && state.running && therapy.progress > 0.05 && !therapy.resting);
+  for (let i = 0; i < ledMats.length; i++) {
+    if (locking) ledMats[i].color.copy(Math.sin(now * 30) > 0 ? LED_ON : LED_LOCK);
+    else ledMats[i].color.lerpColors(LED_DIM, LED_ON, 0.35 + 0.65 * Math.max(0, Math.sin(now * 3.2 - i * 0.9))); // idle scan
+  }
   (lensGlow.material as THREE.SpriteMaterial).opacity = Math.max(state.beamT / 0.3, state.mode === 'therapy' && !therapy.resting ? therapy.progress * 0.8 : 0);
 
   drawTracking(now);
@@ -773,7 +996,7 @@ requestAnimationFrame(frame);
 updateHud();
 
 // The interface therapy/mode.ts uses.
-export const game = { startRound, stopRound, therapy, therapyFire, toast, tone, buzz, get score() { return state.score; } };
+export const game = { startRound, stopRound, therapy, therapyFire, toast, tone, buzz, banner, demo: demoApi, get score() { return state.score; }, get running() { return state.running; } };
 
 // test hook for automated checks (no effect on play)
 (window as any).__penPatrol = { beam, robot, state, therapy, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };

@@ -81,6 +81,30 @@ The salmon is the code-only factory [`createAtlanticSalmonModel.ts`](../tools/pe
 
 **In the game the lice are tinted brighter orange and drawn 2.3× larger** than in the factory, so they can be seen and tapped on a phone. Their positions on the body are the factory's.
 
+## How it works (explainer) and motion
+
+**The explainer.** A 40-second motion-graphics sequence ([`explainer.ts`](../tools/pen-patrol/src/explainer.ts)), played in the live 3D pen:
+- It plays once on the first visit and again from the start screen's *How it works* button. Add `?intro=0` to suppress it, `?intro=1` to force it.
+- Eight scenes: the pen, sea lice, the robot (callouts on the LEDs, lens and cable), it looks (red boxes), it aims (brackets and range), it fires, *tap* (an animated finger), *therapy* (an animated figure doing the rep while the ring charges and each finished rep fires).
+- Each scene moves the camera rig and scripts a hero fish that holds station 2 units in front of the robot, matching the "2 m" working distance in frame 00:57.
+- Callouts draw on: a pulsing anchor, a leader line, a label that types out. Captions build word by word.
+- Shots are framed for orientation. In landscape the caption takes the right half, so shots are framed into the left half.
+- Tap to skip ahead a scene; *Skip* leaves.
+
+**Animation in play** ([`game.ts`](../tools/pen-patrol/src/game.ts)):
+
+| What | Motion |
+|---|---|
+| Robot | Accelerates and settles on its cable instead of snapping; swings with its speed; trails bubbles when it moves; the LED grid runs an idle scan and blinks while locking on |
+| Lice | Pop on with an overshoot; a constant grazing wiggle |
+| Tracking overlay | Red boxes close in on each louse as it is first seen; target brackets fly in and snap shut; the range line draws out from the lens and its dashes run |
+| Shot | A charge ring at the lens, a pulse that travels down the beam, a beam that thins as it fades, an impact shockwave, sparks, a floating *+points* |
+| Clean fish | When its last louse is gone: *CLEAN ✓*, a green burst and ring |
+| Mistake | Red shockwave, camera shake, *−12% welfare* |
+| Pressure | A *Wave n* banner (scale, blur and letter-spacing in); a red vignette that throbs as the lice level nears the limit |
+| Screens | Cards rise in; the play button breathes; everything honours *reduce motion* |
+| Therapy | The prescription card loops the chosen exercise ([`figure.ts`](../tools/pen-patrol/src/figure.ts)): start and endpoint ghosts, tracked joints in green, the angle arc, the active phase. In play, the same figure follows the player's own measured progress live, next to the phase chips |
+
 ## Therapy mode
 
 **Start screen → *Therapy · camera*.** Suite pages can link straight in with a prefilled sheet, e.g. `pen-patrol.html?mode=therapy&exercise=knee&side=left&reps=8&hold=0`. The approval box is never prefilled.
@@ -107,6 +131,23 @@ In the pen, therapy mode has nothing to lose:
 The camera preview stays docked in the top-left corner during play, with the skeleton drawn on it.
 
 `?sim=1` swaps the camera and model for a synthetic body that holds the start pose, then the end pose, then repeats the exercise. The whole flow can be played and tested without a camera. `?mpbase=` and `?mpmodel=` point at a local copy of the SDK and model.
+
+## Parity with Creekkeeper
+
+`npm test` runs [`test/parity.mjs`](../tools/pen-patrol/test/parity.mjs):
+- It loads Creekkeeper's `theory.js` (vendored in `test/reference/`, from `hartswf0/momsaic` @ `45fc49a`) next to the TypeScript port.
+- It compares `jointIds`, `prescription`, `capture` and `measure` on random input.
+- It drives 400 sessions through both: random exercises, prescriptions, calibrations, movement with jitter, holds, overshoot, tracking drops and frame gaps.
+- Every step's event and state must match.
+
+Current result: 253,032 steps, 1,229 repetitions, 0 mismatches. As a check that the test can fail, changing one threshold in the port (1.28 to 1.3) gives 1,228 mismatches.
+
+## In the momsaic suite
+
+The game is exported into the suite as `momsaic/penpatrol/`, with links from Lousewatch's *Exercise play* menu and Creekkeeper's title screen. To update it: `cd tools/pen-patrol && npm test && npm run export:momsaic -- <momsaic checkout>`. The script ([`scripts/export-momsaic.mjs`](../tools/pen-patrol/scripts/export-momsaic.mjs)):
+- makes the bundle path and suite links relative;
+- stamps the source commit into the page;
+- writes a provenance README.
 
 ## Build
 
