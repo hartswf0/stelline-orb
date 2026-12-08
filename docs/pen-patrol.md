@@ -4,7 +4,7 @@
 
 There are two ways to play:
 - **Arcade (touch).** Tap the lice.
-- **Therapy (camera).** A clinician-prescribed exercise, counted by MediaPipe pose on the phone, fires the laser. It follows the momsaic therapy suite ([Creekkeeper](https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch), [Riffle](https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch)). See [Therapy mode](#therapy-mode).
+- **Therapy (exercise).** A clinician-prescribed exercise fires the laser. It's counted by MediaPipe pose from the phone's camera, or, for hip flexion and heel slides, by the phone's motion sensor with the phone lying on the thigh. It follows the momsaic therapy suite ([Creekkeeper](https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch), [Riffle](https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch)). See [Therapy mode](#therapy-mode).
 
 **Source video:** the YouTube Short *"Norway Deploys 2,000 AI Laser Robots to Protect Salmon"* (Dr Ben Miles, `4tZxbfxT3w8`). Underwater robots ride a cable in a salmon net pen, spot sea lice with a camera and shoot them off with a laser.
 
@@ -103,11 +103,31 @@ The salmon is the code-only factory [`createAtlanticSalmonModel.ts`](../tools/pe
 | Mistake | Red shockwave, camera shake, *−12% welfare* |
 | Pressure | A *Wave n* banner (scale, blur and letter-spacing in); a red vignette that throbs as the lice level nears the limit |
 | Screens | Cards rise in; the play button breathes; everything honours *reduce motion* |
-| Therapy | The prescription card loops the chosen exercise ([`figure.ts`](../tools/pen-patrol/src/figure.ts)): start and endpoint ghosts, tracked joints in green, the angle arc, the active phase. In play, the same figure follows the player's own measured progress live, next to the phase chips |
+| Therapy setup | A 3D coach ([`coach.ts`](../tools/pen-patrol/src/coach.ts)) sits on the dock by the pen and does the exercise, like a video: the moving segment glows green and subtitles call the phase (*Rest · Lift the thigh · Hold · Lower*). On the placement step the coach shows where the phone goes: on the thigh, on a stand three steps away with its view cone, or in a helper's hand. During calibration the coach holds the start or endpoint pose to copy; on the leg, its thigh follows the player's live |
+| Therapy play | The phase chips and stick figure ([`figure.ts`](../tools/pen-patrol/src/figure.ts)) follow the player's measured progress live |
 
 ## Therapy mode
 
-**Start screen → *Therapy · camera*.** Suite pages can link straight in with a prefilled sheet, e.g. `pen-patrol.html?mode=therapy&exercise=knee&side=left&reps=8&hold=0`. The approval box is never prefilled.
+**Start screen → *Therapy · exercise*.** Setup is four full-screen steps over the coach, with no form fields:
+
+1. **Move.** Swipe or use ‹ › to page through the exercises while the coach does each one. Tap *This one*.
+2. **Leg.** The coach alternates legs until one is tapped.
+3. **Dose.** Use the − / + steppers for repetitions (1–30) and hold (0–10 s); the coach's hold changes to match. Tap the approval card: *"The treating clinician approved this exercise, range, support and count."*
+4. **Phone.** Choose where the phone is, and the coach shows it:
+   - *On my leg*: flat on the thigh, no camera. This is offered only for hip flexion and heel slide, where the thigh tilts; knee extension and ankle movement need a camera.
+   - *Propped up*: front camera, about three big steps away, side-on.
+   - *Someone holds it*: a helper with the back camera.
+
+   These are the same placements as Riffle.
+
+Suite pages can link straight in, e.g. `pen-patrol.html?mode=therapy&exercise=march&side=left&reps=8&hold=0&place=leg`. With an exercise and a side, setup opens on the dose step. The approval is never prefilled.
+
+**On the leg** ([`therapy/tilt.ts`](../tools/pen-patrol/src/therapy/tilt.ts)):
+- The phone reads `devicemotion` gravity (`accelerationIncludingGravity`, lightly smoothed). The motion permission is asked inside the *Start* tap, as iOS requires.
+- *Record start* stores the resting thigh's gravity vector. *Record endpoint* stores the lifted one.
+- The measured value is the angle between the current gravity and the start, in degrees. It's signed: negative when the thigh tilts away from the endpoint, so tilting the wrong way never counts.
+- That angle goes through the same Creekkeeper capture and rep machine as the camera angle.
+- If the phone refuses motion access, setup switches to *Propped up* and says why. If no reading arrives, calibration says so.
 
 It's built to behave exactly like the suite, so a repetition counts here as it does in Creekkeeper:
 
@@ -116,10 +136,11 @@ It's built to behave exactly like the suite, so a repetition counts here as it d
 | **Exercises** | Seated knee extension, heel slide, seated hip flexion, ankle movement; left or right | Creekkeeper `theory.js` `EXERCISES` (same joints) |
 | **Rep recognition** | Joint angle → START → OUT → HOLD → RETURN, confirm 240 ms, endpoint band 0.84–1.18, past 1.28 resets (no extra credit for going further) | [`therapy/theory.ts`](../tools/pen-patrol/src/therapy/theory.ts) is a line-for-line TypeScript port of Creekkeeper's `theory.js` (`hartswf0/momsaic` @ `45fc49a`) |
 | **Pose model** | `@mediapipe/tasks-vision` 0.10.21, PoseLandmarker *lite*, VIDEO mode, from jsDelivr; GPU, falling back to CPU | Same pins as Creekkeeper and Riffle; GPU → CPU fallback as in Riffle |
-| **Prescription** | Helper enters exercise, side, reps (1–30), hold (0–10 s) and must tick *"The treating clinician approved…"* | Creekkeeper's prescribe screen |
+| **Prescription** | Exercise, side, reps (1–30), hold (0–10 s), and the clinician-approval card (required) | Creekkeeper's prescribe screen |
+| **Phone placement** | On the leg (motion sensor), propped up (front camera), or held by a helper (back camera) | Riffle's "where is the phone" placements |
 | **Calibration** | Helper frames the joints (chips turn green), then records the player's start and approved endpoint from 6–12 steady samples; the two must differ clearly | Creekkeeper `capture` / `calibration` |
 | **Safeguards** | Lost tracking or a frame gap pauses the count; a moved camera or an interrupted app asks for a reframe and keeps the count; camera off after 5 idle minutes or 30 in all; wake lock while the camera is on; optional spoken prompts | Creekkeeper `app.js` |
-| **Done screen** | "n / N game-detected repetitions … This is not a medical assessment." A short record (date, exercise, side, n / N) is kept in `localStorage` (`penPatrolSessions`), nothing uploaded | Creekkeeper's done screen |
+| **Done screen** | "n / N game-detected repetitions … This is not a medical assessment." A short record (date, exercise, side, phone placement, n / N) is kept in `localStorage` (`penPatrolSessions`), nothing uploaded | Creekkeeper's done screen |
 
 In the pen, therapy mode has nothing to lose:
 - There's no fish welfare, no lice limit and no clock.
@@ -128,9 +149,9 @@ In the pen, therapy mode has nothing to lose:
 - Each counted repetition fires the laser and zaps that louse. If no louse is in view, one is put on a fish first, so a rep always lands.
 - Taps on the pen are ignored, because the player is across the room. **Rest** pauses everything.
 
-The camera preview stays docked in the top-left corner during play, with the skeleton drawn on it.
+With a camera, the preview stays docked in the top-left corner during play, with the skeleton drawn on it. On the leg there's no preview.
 
-`?sim=1` swaps the camera and model for a synthetic body that holds the start pose, then the end pose, then repeats the exercise. The whole flow can be played and tested without a camera. `?mpbase=` and `?mpmodel=` point at a local copy of the SDK and model.
+`?sim=1` swaps the camera and model for a synthetic body that holds the start pose, then the end pose, then repeats the exercise; with `place=leg` it simulates the thigh's gravity instead. The whole flow can be played and tested without a camera. `?mpbase=` and `?mpmodel=` point at a local copy of the SDK and model.
 
 ## Surface contract
 
@@ -177,7 +198,9 @@ The factory needs three r187's ES modules. The repo's vendored `assets/three.min
 
 **The real MediaPipe path** (Pixel 7, Chromium fake camera): the 0.10.21 SDK (from npm, served locally because jsDelivr was blocked from the build machine) and the real `pose_landmarker_lite` model loaded in about 7 s, and pose inference ran on every frame. With no person in the fake camera's picture, the app showed "Show required joints" and kept *Record* disabled, as it should. The right-side joint ids came out as 12/24/26. Hiding the page stopped the camera and asked for a retry.
 
-**Not checked:** counting a real person's movement. The fake camera has no person in it. The counting logic is a port of Creekkeeper's and was exercised through the synthetic body.
+**On the leg** ([`test/leg.cjs`](../tools/pen-patrol/test/leg.cjs), iPhone 13 portrait and landscape): the test plays a thigh through synthetic `devicemotion` events. Calibrating at 0° and 18° counted 3 of 3 prescribed hip-flexion reps. Tilting the opposite way counted nothing. Knee extension did not offer the leg placement. Setup has no `select` or `input` fields.
+
+**Not checked:** counting a real person's movement. Nor a real phone's motion sensor on a real thigh. The fake camera has no person in it. The counting logic is a port of Creekkeeper's and was exercised through the synthetic body.
 
 **Arcade** (headless Chromium with phone emulation: iPhone 13, Pixel 7, iPhone 13 landscape), using real touch taps:
 - No page errors.

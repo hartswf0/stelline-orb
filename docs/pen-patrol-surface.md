@@ -36,7 +36,7 @@ Every visible element is a claim about what is true now. This is the audit of Pe
 | Therapy paragraph on the start screen | How therapy works | **Moved** to the therapy sheet, where the choice is made |
 | Credits line | Source attribution | **Keep** (required) |
 | "Dive in" | The dominant action | **Keep**, without the breathing motion |
-| "Therapy · camera", "How it works" | Real alternatives | **Keep** |
+| "Therapy · exercise", "How it works" | Real alternatives | **Keep** |
 | Best on the start screen | A record exists | **Only once a best exists** |
 | HUD at rest | — (false) | **Cut**: exists only in a running or paused arcade round |
 | Best in the HUD | — (duplicate; matters only at the end) | **Cut**: shown on the start and result screens |
@@ -47,8 +47,10 @@ Every visible element is a claim about what is true now. This is the audit of Pe
 | Pause | Stop | **Added**, beside the round's own HUD; hidden while paused |
 | Pause screen: Resume / End round | Recovery, safe exit | **Added** |
 | Result screen: Home | Exit | **Added**. "New best" only when true |
-| "Open camera" | Valid only when the sheet is complete | **Disabled until valid**, with a live line saying exactly what is missing |
-| Approval checkbox, "If it hurts, stop", "not a medical assessment" | Safety | **Keep** (never cut) |
+| Therapy sheet (drop-downs, number fields, checkbox) | The prescription | **Replaced** by four coach steps: the coach does the movement; one tap per choice; − / + steppers; a large approval card |
+| "Set up the phone" | Valid only when reps and approval are set | **Disabled until valid**, with a live line saying exactly what is missing |
+| Phone placement | Where the sensor is | **Added**: on the leg, propped up, helper. The coach shows the phone there; *On my leg* is offered only where the thigh moves |
+| Approval card, "If it hurts, stop", "not a medical assessment" | Safety | **Keep** (never cut) |
 | Therapy End | Irreversible | **Second tap within 3 s** |
 | "Saved on this phone only" | Automation trace | **Added** to the therapy result |
 | Explainer "n / 8", progress line, "tap for next", tap-anywhere | — (duplicate / active void) | **Cut**: the current dot fills; an explicit **Next**; **Skip** stays |
@@ -59,11 +61,11 @@ Every visible element is a claim about what is true now. This is the audit of Pe
 
 | State | Shows | Dominant action | Also | Exit / recovery |
 |---|---|---|---|---|
-| **REST** (start) | Title, pitch, best (if any) | Dive in | Therapy · camera; How it works | — |
-| **READY** (therapy sheet) | Animated exercise, sheet, what is still missing | Open camera (once valid) | Spoken instructions | Back |
-| **READY** (calibrate) | Camera, joint chips, steadiness | Record start / endpoint | — | Back; Retry camera |
+| **REST** (start) | Title, pitch, best (if any) | Dive in | Therapy · exercise; How it works | — |
+| **READY** (setup: move, leg, dose, phone) | The coach doing the exercise, subtitles, one choice per step, what is still missing | This one / a leg / Set up the phone (once valid) / Start | Spoken instructions | Back (one step) |
+| **READY** (calibrate) | Coach holding the pose to copy; camera with joint chips, or *Motion sensor* with the coach's thigh following the player's | Record start / endpoint | — | Back; Retry camera |
 | **WORKING** (arcade) | Score, wave, lice meter, hint (until first zap), welfare (once changed) | Tap a louse | Drag to move the robot | **Pause** |
-| **WORKING** (therapy) | Live figure, phase, n / N, camera dock | Do the repetition | — | **Rest**; End (two taps) |
+| **WORKING** (therapy) | Live figure, phase, n / N, camera dock (camera placements only) | Do the repetition | — | **Rest**; End (two taps) |
 | **CHANGED** | +points at the louse; −12% at the fish; CLEAN ✓ at the fish; Wave banner | — | — | — |
 | **PAUSED** | "Pen holding still" over the frozen pen and preserved score | Resume | — | End round |
 | **FAULT** | Leaving the app pauses the arcade round. A lost camera or moved view in therapy pauses counting and keeps the count | Resume / Reframe camera | — | End |
@@ -108,9 +110,9 @@ PAUSED                   COMPLETE                   WORKING (therapy)
 
 ## 7. Failure
 
-`void.js` is a Playwright test, run on iPhone 13 emulation. All 21 checks pass:
+[`test/surface.cjs`](../tools/pen-patrol/test/surface.cjs) is a Playwright test, run on iPhone 13 emulation. All 22 checks pass:
 - **REST:** no HUD, no hint and no best before one exists.
-- **Therapy sheet:** "Open camera" stays disabled and lists the missing items ("Still needed: exercise, side, repetitions (1–30), clinician approval."), then enables.
+- **Therapy setup:** there are no form fields. "Set up the phone" stays disabled and lists what is missing ("Still needed: clinician approval."), then enables.
 - **Arcade play:**
   - HUD and Pause are shown.
   - The hint shows until the first zap.
@@ -133,5 +135,6 @@ Not covered: a real person on a real phone. The surface was checked in emulation
 
 - `pen-patrol.html`: trimmed start card; state-bound HUD and hint (`body.playing`, `.paused`, `.show-hint`); Pause button and panel; Home on the result screen; therapy suite links moved to the sheet; explainer Next button and dot-fill progress; decorative animations and the toast removed.
 - `src/game.ts`: `syncBody()`; `pause()` / `resume()` (the simulation's `dt` is 0 while paused); auto-pause on `visibilitychange`; consequences via `popText` at the object; welfare revealed on change; `showBest()`; "New best"; therapy reps always land.
-- `src/therapy/mode.ts`: `missingRx()` / `checkRx()`; two-tap End; saved-on-phone trace.
+- `src/therapy/mode.ts`: the four-step coach setup (`goStep`, `renderDose`); two-tap End; saved-on-phone trace; the leg (motion-sensor) branch.
+- `src/coach.ts`: the 3D coach. `src/therapy/tilt.ts`: the thigh-tilt sensor.
 - `src/explainer.ts`: plain kickers, dot-fill progress, Next, no tap-anywhere.

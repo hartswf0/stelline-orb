@@ -121,6 +121,62 @@
   .tbar { display: grid; grid-template-columns: 72px 1fr; gap: 0 10px; }
   .tbar > :not(#tFig) { grid-column: 2; }
   #tFig { grid-column: 1; grid-row: 1 / span 4; width: 72px; height: 100%; min-height: 80px; }
+  /* --- setup with the coach --- */
+  .ob { position: fixed; inset: 0; z-index: 5; background: #1b5566; }
+  .ob.hidden { display: none; }
+  .obview { position: absolute; inset: 0; touch-action: pan-y; }
+  .coachcv { display: block; width: 100%; height: 100%; }
+  .obtop { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 10px) 12px 0; display: flex; align-items: center; gap: 10px; }
+  .obsteps { flex: 1; display: flex; gap: 5px; }
+  .obsteps i { flex: 1; height: 4px; border-radius: 4px; background: rgba(255,255,255,.25); }
+  .obsteps i.on { background: #46ff7a; }
+  .obicon { font: inherit; font-size: 22px; font-weight: 700; line-height: 1; min-width: 46px; min-height: 46px; border-radius: 23px; border: 1px solid rgba(255,255,255,.35);
+    background: rgba(3,22,28,.55); color: #eafcff; cursor: pointer; }
+  .obicon.sel { background: #46ff7a; color: #062a12; border-color: #46ff7a; }
+  .obicon:disabled { opacity: .3; }
+  .obcue { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 70px); text-align: center; font-size: clamp(22px, 6vw, 34px); font-weight: 900;
+    text-shadow: 0 2px 10px rgba(0,0,0,.6); pointer-events: none; letter-spacing: .01em; }
+  .obsheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 14px);
+    background: linear-gradient(to top, rgba(3,22,28,.96) 72%, rgba(3,22,28,0)); }
+  .obsheet h2 { font-size: clamp(22px, 6vw, 30px); font-weight: 900; margin: 0 0 10px; line-height: 1.1; }
+  .obgo { display: block; width: 100%; margin-top: 10px; font: inherit; font-weight: 800; font-size: 19px; min-height: 54px; border: 0; border-radius: 28px; background: #46ff7a; color: #062a12; cursor: pointer; }
+  .obgo:disabled { opacity: .35; }
+  .expick { display: flex; align-items: center; gap: 10px; }
+  .expick > div { flex: 1; text-align: center; }
+  .expick b { display: block; font-size: 20px; }
+  .expick span { display: block; font-size: 14px; opacity: .85; margin-top: 3px; }
+  .obtwo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .obtwo button, .placecard, .okcard { font: inherit; color: #eafcff; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.3); border-radius: 16px; cursor: pointer; }
+  .obtwo button { min-height: 76px; font-size: 20px; font-weight: 800; }
+  .obtwo button.sel, .placecard.sel, .okcard.sel { border-color: #46ff7a; background: rgba(70,255,122,.16); }
+  .dose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .stepper { background: rgba(255,255,255,.06); border-radius: 16px; padding: 8px 10px; text-align: center; }
+  .stepper > span { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .8; }
+  .stepper > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
+  .stepper b { font-size: 28px; font-weight: 900; color: #46ff7a; font-variant-numeric: tabular-nums; min-width: 0; flex: 1; white-space: nowrap; }
+  .stepper .obicon { min-width: 42px; min-height: 42px; flex: 0 0 42px; }
+  .okcard { display: flex; gap: 10px; align-items: center; text-align: left; width: 100%; margin-top: 10px; padding: 12px; font-size: 14px; }
+  .okcard i { flex: 0 0 26px; height: 26px; border-radius: 7px; border: 2px solid rgba(255,255,255,.6); }
+  .okcard.sel i { background: #46ff7a; border-color: #46ff7a; box-shadow: inset 0 0 0 4px #0b3640; }
+  .places { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
+  .obhow { margin: 10px 0 0; font-size: 15px; line-height: 1.35; min-height: 2.7em; }
+  .placecard { text-align: center; padding: 12px 6px; min-height: 58px; }
+  .placecard b { display: block; font-size: 15px; line-height: 1.15; }
+  .placecard span { display: block; font-size: 13px; opacity: .85; margin-top: 2px; }
+  .obfine { font-size: 11px; opacity: .65; margin-top: 8px; text-align: center; }
+  .obfine a { color: inherit; }
+  .calrow { display: grid; grid-template-columns: 42% 1fr; gap: 12px; align-items: center; margin-top: 10px; }
+  .coachbox { aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: #1b5566; }
+  #cal.leg #calStageHome { display: none; }
+  #cal.leg .calrow { grid-template-columns: 1fr; }
+  #cal.leg .coachbox { aspect-ratio: 4 / 3.4; }
+  @media (orientation: landscape) and (max-height: 560px) {
+    .obsheet { left: auto; width: 50vw; top: 0; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(to left, rgba(3,22,28,.96) 70%, rgba(3,22,28,0)); }
+    .obcue { right: 50vw; top: auto; bottom: 18px; }
+    .obtwo button { min-height: 54px; }
+    .places { gap: 5px; } .placecard { padding: 7px 6px; min-height: 0; } .obhow { min-height: 0; font-size: 13px; margin-top: 6px; }
+    .calrow { grid-template-columns: 30% 1fr; }
+  }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }
   @media (orientation: landscape) and (max-height: 560px) {
     .story .cap { left: auto; width: 52vw; padding-top: 30px; background: linear-gradient(to left, rgba(3,22,28,.94) 60%, rgba(3,22,28,0)); top: 0; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -131,6 +187,9 @@
     #cal .card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; max-width: 760px; align-items: center; }
     #calStageHome { grid-column: 1; grid-row: 1 / span 6; }
     #cal .card > :not(#calStageHome) { grid-column: 2; }
+    #cal.leg .card > * { grid-column: 1 / -1; }
+    #cal.leg .calrow { grid-template-columns: 46% 1fr; }
+    #cal.leg .coachbox { aspect-ratio: auto; height: min(64vh, 300px); }
     #cal h2 { font-size: 20px; }
     #cal .card button { margin-top: 6px; padding: 9px 14px; font-size: 16px; }
     .panel { align-items: flex-start; padding: 12px 22px; }
@@ -157,7 +216,7 @@
     <p>Laser the sea lice off the salmon. Keep the pen under the limit.</p>
     <p id="startBest" class="small" hidden></p>
     <button id="play">Dive in</button><br>
-    <button id="therapyBtn" class="alt">Therapy · camera</button><br>
+    <button id="therapyBtn" class="alt">Therapy · exercise</button><br>
     <button id="howBtn" class="link">How it works · 40 s</button>
     <p class="fine">Inspired by the Short "Norway Deploys 2,000 AI Laser Robots to Protect Salmon" (Dr Ben Miles). The salmon is a code-only 3D model rebuilt from one frame of it with img2threejs.</p>
   </div>
@@ -184,35 +243,55 @@
   </div>
 </div>
 
-<div id="rx" class="panel hidden">
-  <div class="card form">
-    <h2>Helper: the prescription</h2>
-    <canvas id="rxFig" class="figbox" aria-label="Animation of the chosen exercise: start, move, hold, return"></canvas>
-    <label>Approved exercise
-      <select id="rxEx"><option value="">Choose the prescribed exercise</option><option value="knee">Seated knee extension</option><option value="slide">Heel slide</option><option value="march">Seated hip flexion</option><option value="ankle">Ankle movement</option></select></label>
-    <div class="two">
-      <label>Body side <select id="rxSide"><option value="">Choose side</option><option value="left">Left</option><option value="right">Right</option></select></label>
-      <label>Repetitions <input id="rxReps" type="number" min="1" max="30" step="1" placeholder="Enter" inputmode="numeric"></label>
-    </div>
-    <label>Hold (seconds; 0 if none) <input id="rxHold" type="number" min="0" max="10" step="1" value="0" inputmode="numeric"></label>
-    <label>Camera <select id="rxCam"><option value="user">Front camera: the phone stands facing the player</option><option value="environment">Rear camera: a helper aims it (mirror to a TV)</option></select></label>
-    <label class="check"><input id="rxOk" type="checkbox"><span>The treating clinician approved this exercise, range, support and count.</span></label>
-    <label class="check"><input id="rxVoice" type="checkbox"><span>Spoken instructions</span></label>
-    <p id="rxErr" class="msg"></p>
-    <div class="row"><button id="rxBack" class="ghost">Back</button><button id="rxGo">Open camera</button></div>
-    <p class="fine">Counts reps the way the momsaic suite’s <a href="https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch">Creekkeeper</a> and <a href="https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch">Riffle</a> do. Put the phone on a stable stand about 5–8 feet away, side-on to the movement. Move the camera, not the player. Video stays on the phone. If it hurts, stop.</p>
+<div id="ob" class="ob hidden">
+  <div id="obView" class="obview" aria-label="A person on a dock demonstrating the movement"></div>
+  <div class="obtop">
+    <button id="obBack" class="obicon" aria-label="Back">‹</button>
+    <div class="obsteps" id="obSteps" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <button id="obVoice" class="obicon" aria-pressed="false" aria-label="Spoken instructions">🔈</button>
+  </div>
+  <div class="obcue" id="obCue" aria-live="polite"></div>
+  <div class="obsheet">
+    <h2 id="obTitle"></h2>
+    <section data-step="move">
+      <div class="expick"><button id="exPrev" class="obicon" aria-label="Previous movement">‹</button>
+        <div><b id="exName"></b><span id="exHow"></span></div>
+        <button id="exNext" class="obicon" aria-label="Next movement">›</button></div>
+      <button id="moveGo" class="obgo">This one</button>
+    </section>
+    <section data-step="side" hidden>
+      <div class="obtwo"><button data-side="left">Left leg</button><button data-side="right">Right leg</button></div>
+    </section>
+    <section data-step="dose" hidden>
+      <div class="dose">
+        <div class="stepper"><span>Repetitions</span><div><button id="repsDown" class="obicon" aria-label="Fewer repetitions">−</button><b id="repsVal">–</b><button id="repsUp" class="obicon" aria-label="More repetitions">+</button></div></div>
+        <div class="stepper"><span>Hold</span><div><button id="holdDown" class="obicon" aria-label="Shorter hold">−</button><b id="holdVal">None</b><button id="holdUp" class="obicon" aria-label="Longer hold">+</button></div></div>
+      </div>
+      <button id="okCard" class="okcard" aria-pressed="false"><i aria-hidden="true"></i><span>The treating clinician approved this exercise, range, support and count.</span></button>
+      <p id="doseErr" class="msg"></p>
+      <button id="doseGo" class="obgo" disabled>Set up the phone</button>
+    </section>
+    <section data-step="place" hidden>
+      <div id="places" class="places"></div>
+      <p id="placeHow" class="obhow"></p>
+      <p id="placeNote" class="obfine"></p>
+      <p id="placeErr" class="msg"></p>
+      <button id="placeGo" class="obgo">Start</button>
+      <p class="obfine">Counts reps the way the momsaic suite’s <a href="https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch">Creekkeeper</a> and <a href="https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch">Riffle</a> do. Video and motion stay on the phone. If it hurts, stop.</p>
+    </section>
   </div>
 </div>
 
 <div id="cal" class="panel hidden">
-  <div class="card form">
+  <div class="card form calcard">
     <div id="calStageHome"><div id="camStage" class="cam"><video id="video" autoplay muted playsinline></video><canvas id="poseCv"></canvas><span id="camLabel" class="camlabel">Camera off</span></div></div>
-    <h2 id="calTitle">Frame the movement.</h2>
-    <div id="joints" class="joints"></div>
-    <p id="calText"></p>
+    <div class="calrow">
+      <div id="calCoach" class="coachbox" aria-label="The coach showing the position to record"></div>
+      <div class="caltext"><h2 id="calTitle">Frame the movement.</h2><div id="joints" class="joints"></div><p id="calText"></p></div>
+    </div>
     <p id="calErr" class="msg"></p>
     <div class="row"><button id="calBack" class="ghost">Back</button><button id="calRec" disabled>Record start</button></div>
-    <button id="calRetry" class="ghost" hidden>Retry camera</button>
+    <button id="calRetry" class="ghost" hidden>Retry</button>
   </div>
 </div>
 

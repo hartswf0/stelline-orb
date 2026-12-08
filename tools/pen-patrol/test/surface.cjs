@@ -2,7 +2,7 @@ const { chromium, devices } = require('playwright');
 // Surface-contract test (docs/pen-patrol-surface.md). Serve the repo root, then:
 //   PEN_URL=http://127.0.0.1:8790/pen-patrol.html node tools/pen-patrol/test/surface.cjs
 const out = require('os').tmpdir() + '/';
-const URL0 = process.env.PEN_URL || URL0 + '';
+const URL0 = process.env.PEN_URL || 'http://127.0.0.1:8790/pen-patrol.html';
 const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=swiftshader'] });
@@ -15,16 +15,18 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   ok(!(await vis('.hint')), 'REST: no play hint');
   ok(!(await vis('#startBest')), 'REST: no best score before one exists');
   await p.screenshot({ path: out + 'v-rest.png' });
-  // READY (rx)
+  // READY (setup: the coach shows each choice; no drop-downs)
   await p.tap('#therapyBtn');
-  ok(await p.$eval('#rxGo', x => x.disabled), 'RX: Open camera absent as an action until valid');
-  console.log('   ', await p.textContent('#rxErr'));
-  await p.selectOption('#rxEx', 'knee'); await p.selectOption('#rxSide', 'left'); await p.fill('#rxReps', '2');
-  console.log('   ', await p.textContent('#rxErr'));
-  await p.check('#rxOk');
-  ok(!(await p.$eval('#rxGo', x => x.disabled)) && (await p.textContent('#rxErr')) === '', 'RX: complete sheet enables Open camera, message clears');
+  ok(await p.$$eval('#ob select, #ob input', x => x.length) === 0, 'SETUP: no form fields; the coach and big buttons carry every choice');
+  await p.tap('#moveGo'); await p.tap('[data-side="left"]');
+  ok(await p.$eval('#doseGo', x => x.disabled), 'SETUP: Set up the phone absent as an action until valid');
+  console.log('   ', await p.textContent('#doseErr'));
+  await p.tap('#repsUp'); await p.tap('#repsUp');
+  console.log('   ', await p.textContent('#doseErr'));
+  await p.tap('#okCard');
+  ok(!(await p.$eval('#doseGo', x => x.disabled)) && (await p.textContent('#doseErr')) === '', 'SETUP: reps + approval enable Set up the phone, message clears');
   await p.screenshot({ path: out + 'v-rx.png' });
-  await p.tap('#rxBack');
+  await p.tap('#obBack'); await p.tap('#obBack'); await p.tap('#obBack');
   // WORKING (arcade)
   await p.tap('#play'); await p.waitForTimeout(600);
   ok(await vis('.hud') && await vis('#pauseBtn'), 'PLAY: HUD and Pause shown');
@@ -69,7 +71,7 @@ const ok = (c, m) => console.log((c ? 'PASS ' : 'FAIL ') + m);
   ok(await vis('#start') && await vis('#startBest') && !(await vis('.hud')), 'REST again: best now exists and is shown; HUD gone: ' + await p.textContent('#startBest'));
   // therapy: End needs two taps; trace on done; no arcade HUD
   await p.goto(URL0 + '?sim=1&mode=therapy&exercise=knee&side=left&reps=5&hold=0');
-  await p.check('#rxOk'); await p.tap('#rxGo');
+  await p.tap('#okCard'); await p.tap('#doseGo'); await p.tap('#placeGo');
   for (const k of [0, 1]) { await p.waitForFunction(() => !calRec.disabled, null, { timeout: 15000 }); await p.tap('#calRec'); await p.waitForTimeout(200); }
   await p.waitForTimeout(800);
   ok(!(await vis('.hud')), 'THERAPY: no arcade score/wave claims');
