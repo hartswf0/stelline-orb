@@ -108,7 +108,10 @@ The salmon is the code-only factory [`createAtlanticSalmonModel.ts`](../tools/pe
 
 ## Therapy mode
 
-**Start screen → *Therapy · exercise*.** Setup is four full-screen steps over the coach, with no form fields:
+**Start screen → *Therapy · exercise*.** Setup is four full-screen steps over the coach, with no form fields (below: move, leg, dose, phone on the leg, propped up, leg calibration):
+
+![Therapy setup on iPhone 13](pen-patrol-setup.png)
+
 
 1. **Move.** Swipe or use ‹ › to page through the exercises while the coach does each one. Tap *This one*.
 2. **Leg.** The coach alternates legs until one is tapped.
