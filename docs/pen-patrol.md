@@ -147,6 +147,8 @@ It's built to behave exactly like the suite, so a repetition counts here as it d
 
 **In the pen: aim with the leg, fire with a tap.** Therapy mode has nothing to lose: no fish welfare, no lice limit, no clock.
 
+![Rest, locking (hold countdown), TAP!, hit and Lower to reload](pen-patrol-aim.png)
+
 | | |
 |---|---|
 | **Aim** | The movement's progress, from the recorded start (0) to the approved endpoint (1), is the robot's height on its cable. A sight line runs from the lens across the pen at that height. The robot follows the movement closely. |
