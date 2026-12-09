@@ -65,7 +65,7 @@ Every visible element is a claim about what is true now. This is the audit of Pe
 | **READY** (setup: move, leg, dose, phone) | The coach doing the exercise, subtitles, one choice per step, what is still missing | This one / a leg / Set up the phone (once valid) / Start | Spoken instructions | Back (one step) |
 | **READY** (calibrate) | Coach holding the pose to copy; camera with joint chips, or *Motion sensor* with the coach's thigh following the player's | Record start / endpoint | — | Back; Retry camera |
 | **WORKING** (arcade) | Score, wave, lice meter, hint (until first zap), welfare (once changed) | Tap a louse | Drag to move the robot | **Pause** |
-| **WORKING** (therapy) | Live figure, phase, n / N, camera dock (camera placements only) | Do the repetition | — | **Rest**; End (two taps) |
+| **WORKING** (therapy) | Live figure, phase, n / N, camera dock (camera placements only); sight line, lock ring, TAP!, Lower to reload | Lift to aim, hold, tap to fire | — | **Rest**; End (two taps) |
 | **CHANGED** | +points at the louse; −12% at the fish; CLEAN ✓ at the fish; Wave banner | — | — | — |
 | **PAUSED** | "Pen holding still" over the frozen pen and preserved score | Resume | — | End round |
 | **FAULT** | Leaving the app pauses the arcade round. A lost camera or moved view in therapy pauses counting and keeps the count | Resume / Reframe camera | — | End |

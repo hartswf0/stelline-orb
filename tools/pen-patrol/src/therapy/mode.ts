@@ -374,11 +374,14 @@ function recordPosition() {
   session.lastActivity = performance.now();
   sim.pose = 'cycle';
   sim.t0 = performance.now();
+  // who fires: the player taps the phone on their thigh, or the helper taps; propped up, nobody can, so a full lock fires
+  game.therapy.trigger = ob.place === 'prop' ? 'auto' : 'tap';
+  game.therapy.holdS = session.config!.holdMs / 1000;
   if (ui.preserve === 0) game.startRound('therapy');
   game.therapy.resting = false;
   show('play');
   renderPlay();
-  say('Return to your recorded starting position. The robot fires each time you finish a repetition.');
+  say(ob.place === 'prop' ? 'Lift to aim the robot at the louse. Hold it there and the laser fires. Lower to reload.' : 'Lift to aim the robot at the louse. Hold, then tap to fire. Lower to reload.');
 }
 
 // ---------- play -----------------------------------------------------------------------------------
@@ -398,7 +401,7 @@ function renderPlay() {
     : s.phase === 'START' ? 'Return to start' : s.phase === 'OUT' ? ex.out : s.phase === 'HOLD' ? 'Hold as prescribed' : s.phase === 'RETURN' ? ex.back : 'Session complete';
   setText('tTitle', title);
   setText('tCount', `${s.count} / ${s.limit}`);
-  setText('tText', ui.notice || (session.manualRest ? 'Completed repetitions are saved.' : 'Move only within your approved range. Rest whenever you need.'));
+  setText('tText', ui.notice || (session.manualRest ? 'Completed repetitions are saved.' : (game.therapy.trigger === 'auto' ? 'Lift to aim, hold, and it fires. Lower to reload. Only within your approved range.' : 'Lift to aim, hold, tap to fire. Lower to reload. Only within your approved range.')));
   const stages = ['START', 'OUT', 'HOLD', 'RETURN'];
   const chips = $('phases').children;
   for (let i = 0; i < 4; i++) {
@@ -434,7 +437,7 @@ function processCycle(m: T.Measure, t: number, changed: boolean) {
   if (r.event === 'return') say('Return to your starting position.');
   if (r.event === 'rep' || r.event === 'complete') {
     session.lastActivity = t;
-    game.therapyFire();
+    game.therapyRep(session.cycle!.count);
     say(r.event === 'complete' ? 'Session complete. Rest comfortably.' : `${session.cycle!.count}.`);
   }
   renderPlay();
@@ -575,7 +578,8 @@ function finish(complete: boolean) {
   game.therapy.resting = true;
   logSession(done);
   setText('overTitle', complete ? 'Pen clear.' : 'Enough for now.');
-  setText('overWhy', `${done} / ${total} game-detected repetitions of ${session.config ? T.EXERCISES[session.config.exercise].label.toLowerCase() : 'the exercise'}. This is not a medical assessment. Rest comfortably.`);
+  const th = game.therapy;
+  setText('overWhy', `${done} / ${total} game-detected repetitions of ${session.config ? T.EXERCISES[session.config.exercise].label.toLowerCase() : 'the exercise'}. Lice zapped: ${th.hits} of ${th.shots} shots. This is not a medical assessment. Rest comfortably.`);
   setText('overTrace', 'Saved on this phone only: date, exercise, side, phone placement and count.');
   setText('overScoreLabel', 'Repetitions');
   setText('overScore', `${done} / ${total}`);

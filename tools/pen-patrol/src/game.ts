@@ -360,6 +360,15 @@ const therapy = {
   progress: 0, // 0 at the recorded start, 1 at the approved endpoint
   resting: true, // paused: rest, lost tracking, or the camera needs reframing
   target: null as { fish: Fish; louse: Louse } | null,
+  trigger: 'tap' as 'tap' | 'auto', // who fires: a tap (on the leg, or a helper), or the lock itself (propped up)
+  holdS: 0, // the prescribed hold: how long the sight must stay on the louse before it can fire
+  armed: true, // false after a hit until the movement comes back near the start
+  lockT: 0,
+  markP: 0.93,
+  markAt: 0,
+  lastShot: 0,
+  shots: 0,
+  hits: 0,
 };
 
 function difficultySpeed() { return 1 + (state.wave - 1) * 0.12; }
@@ -427,6 +436,7 @@ function screenOf(o: THREE.Object3D): { x: number; y: number; behind: boolean } 
 
 const raycaster = new THREE.Raycaster();
 function onTap(clientX: number, clientY: number) {
+  if (state.running && state.mode === 'therapy') { therapyShoot(); return; }
   if (!state.running || state.mode !== 'arcade') return;
   const rect = canvas.getBoundingClientRect();
   const x = clientX - rect.left;
@@ -559,6 +569,8 @@ function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
   $('pause').classList.add('hidden');
   therapy.target = null;
   therapy.progress = 0;
+  Object.assign(therapy, { armed: true, lockT: 0, shots: 0, hits: 0, lastShot: 0 });
+  if (mode === 'therapy') for (const f of fishes) { clearFishLice(f); f.hold = undefined; }
   document.body.classList.toggle('therapy', mode === 'therapy');
   for (const f of fishes) {
     for (const l of f.lice) { l.on = false; l.node.visible = false; }
@@ -568,7 +580,7 @@ function startRound(mode: 'arcade' | 'therapy' = 'arcade') {
   hud.start.classList.add('hidden');
   hud.over.classList.add('hidden');
   updateHud();
-  banner(mode === 'therapy' ? 'Therapy' : 'Wave 1', mode === 'therapy' ? 'Each repetition fires the laser' : 'Tap the orange lice');
+  banner(mode === 'therapy' ? 'Therapy' : 'Wave 1', mode === 'therapy' ? (therapy.trigger === 'auto' ? 'Aim with your leg · hold to fire' : 'Aim with your leg · tap to fire') : 'Tap the orange lice');
 }
 
 function endRound(why: string) {
@@ -625,57 +637,159 @@ function showBest() {
 }
 showBest();
 
-// ---------- therapy mode -----------------------------------------------------------------------------
-// Nothing here can be lost: no welfare, no lice limit, no clock. The pen keeps a few lice on show, the robot
-// tracks the nearest one by itself, the movement's progress charges the lens, and each counted repetition
-// fires. A rest pauses the lice too.
+// ---------- therapy mode: aim with the leg, fire with a tap -------------------------------------------
+// Nothing here can be lost: no welfare, no lice limit, no clock.
+//   AIM    the movement's progress (0 at the recorded start, 1 at the approved endpoint) is the robot's height.
+//          Progress is clamped at 1: going past the endpoint never aims any higher.
+//   MARK   one salmon holds station in front of the robot with a louse at a height inside the endpoint band
+//          (progress 0.92–1.0), so reaching it is reaching the prescribed endpoint, never more.
+//   LOCK   while the sight is on the louse the lock ring fills over the prescribed hold (at least 0.35 s).
+//   FIRE   a tap anywhere on the pen fires (the player taps the phone on their thigh, or a helper taps). With the
+//          phone propped up across the room there is nobody to tap, so a full lock fires by itself.
+//   RELOAD after a hit the robot must come back down near the start (progress < 0.25) before the next mark.
+// The clinical count is still Creekkeeper's rep machine in therapy/mode.ts; the shots are the game.
+const AIM_TOL = 0.09; // progress units the sight may be off the louse and still be on target
+function aimRange(): [number, number] {
+  // world heights for progress 0 and 1: the part of the pen between the HUD and the therapy bar
+  const H = canvas.clientHeight || 1, W = canvas.clientWidth || 1;
+  const at = (sy: number) => {
+    ndc.set(((W - 80) / W) * 2 - 1, -(sy / H) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const p = new THREE.Vector3();
+    raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -ROBOT_Z), p);
+    return p.y;
+  };
+  const top = Math.min(PEN_TOP - 0.5, at(H * 0.2)), bottom = Math.max(PEN_BOTTOM + 0.5, at(H - 230));
+  return [bottom, top];
+}
+const yAt = (p: number) => { const [a, b] = aimRange(); return a + (b - a) * p; };
+const progAt = (y: number) => { const [a, b] = aimRange(); return (y - a) / (b - a); };
+
 function louseOnShow(l: Louse, f: Fish): boolean {
   if (!l.on || l.side !== facingSide(f)) return false;
   const s = screenOf(l.mesh);
-  return !s.behind && s.x > 24 && s.x < canvas.clientWidth - 60 && s.y > 90 && s.y < canvas.clientHeight - 150;
+  return !s.behind && s.x > 24 && s.x < canvas.clientWidth - 60 && s.y > 60 && s.y < canvas.clientHeight - 60;
 }
-function pickTarget(): { fish: Fish; louse: Louse } | null {
-  let best: { fish: Fish; louse: Louse; d: number } | null = null;
-  for (const f of fishes) for (const l of f.lice) {
-    if (!louseOnShow(l, f)) continue;
-    const d = Math.abs(l.mesh.getWorldPosition(tmp).y - robot.position.y) + Math.abs(f.root.position.x - ROBOT_X) * 0.15;
-    if (!best || d < best.d) best = { fish: f, louse: l, d };
-  }
-  return best && { fish: best.fish, louse: best.louse };
+function clearFishLice(f: Fish) { for (const l of f.lice) { l.on = false; l.node.visible = false; } }
+
+/** Bring a salmon in to hold station in front of the robot with one louse at an endpoint-band height. */
+function newMark() {
+  const old = therapy.target?.fish;
+  if (old) { old.hold = undefined; old.dir = -1; }
+  const pool = fishes.filter((f) => f !== old);
+  const f = pool[(Math.random() * pool.length) | 0];
+  clearFishLice(f);
+  f.dir = 1; // faces the robot
+  const side = facingSide(f);
+  const ls = f.lice.filter((l) => l.side === side);
+  const l = ls[(Math.random() * ls.length) | 0];
+  l.on = true; l.pop = 0; l.node.visible = true;
+  therapy.markP = 0.92 + Math.random() * 0.08;
+  // the louse sits off the fish's centre: offset the station so the louse itself is at the mark height
+  f.root.updateMatrixWorld(true);
+  const off = l.mesh.getWorldPosition(tmp).y - f.root.position.y;
+  const z = -0.3 - Math.random() * 0.5;
+  // across the pen from the robot but whole on screen: the louse must be easy to see from a chair
+  const x = ROBOT_X - Math.min(3.6, visibleHalfWidth(z) * (0.75 + Math.random() * 0.25));
+  f.hold = new THREE.Vector3(x, yAt(therapy.markP) - off, z);
+  f.z = f.hold.z;
+  // swim in from the far side at that height
+  f.root.position.set(x - visibleHalfWidth(f.hold.z) - 1.5, f.hold.y, f.hold.z);
+  f.y = f.hold.y;
+  therapy.target = { fish: f, louse: l };
+  therapy.lockT = 0;
+  therapy.markAt = performance.now() / 1000;
 }
-function therapyTick(dt: number) {
-  if (!therapy.resting) {
-    state.spawnTimer -= dt;
-    let onShow = 0;
-    for (const f of fishes) for (const l of f.lice) if (louseOnShow(l, f)) onShow++;
-    if (state.spawnTimer <= 0 && (onShow < 3 || liceTotal() < fishes.length)) { state.spawnTimer = 2.5; spawnLouse(); }
-  }
+
+function onTarget(): boolean {
   const t = therapy.target;
-  if (!t || !louseOnShow(t.louse, t.fish)) therapy.target = pickTarget();
-  if (therapy.target) state.robotTargetY = THREE.MathUtils.clamp(therapy.target.louse.mesh.getWorldPosition(tmp).y, PEN_BOTTOM, PEN_TOP);
+  if (!t || !t.louse.on || therapy.resting || !therapy.armed) return false;
+  const ly = t.louse.mesh.getWorldPosition(tmp).y;
+  return Math.abs(progAt(ly) - progAt(lens.getWorldPosition(tmp2).y)) < AIM_TOL;
 }
-// A counted repetition. Always lands: the target is re-picked if it swam off, and one is put on a fish if none
-// is showing. Returns true if a louse was zapped.
-function therapyFire(): boolean {
-  if (!state.running) return false;
-  if (!therapy.target || !louseOnShow(therapy.target.louse, therapy.target.fish)) therapy.target = pickTarget();
-  if (!therapy.target) {
-    // no louse in view: put one on the camera-facing flank of a fish that is on screen, so the rep lands
-    const W = canvas.clientWidth, H = canvas.clientHeight;
-    const near = fishes.filter((f) => { const p = screenOf(f.root); return !p.behind && p.x > 40 && p.x < W - 80 && p.y > 110 && p.y < H - 170; })
-      .sort((a, b) => Math.abs(a.root.position.y - robot.position.y) - Math.abs(b.root.position.y - robot.position.y));
-    for (const f of near) {
-      const l = f.lice.find((x) => !x.on && x.side === facingSide(f));
-      if (l) { l.on = true; l.pop = 1; l.node.visible = true; l.node.scale.setScalar(1); break; }
-    }
-    therapy.target = pickTarget();
+const tmp2 = new THREE.Vector3();
+
+function therapyTick(dt: number) {
+  const p = therapy.resting ? 0 : Math.max(-0.1, Math.min(1, therapy.progress));
+  state.robotTargetY = yAt(p);
+  if (!therapy.armed && !therapy.resting && therapy.progress < 0.25) {
+    therapy.armed = true;
+    tone(440, 880, 0.12, 'triangle', 0.05);
+    popText('Reloaded', lens.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.6, 0.3, 0)), '#9dffbb', 16);
+    newMark();
   }
-  if (!therapy.target) { popText('Rep counted', lens.getWorldPosition(new THREE.Vector3()), '#b8ffcf', 18); return false; }
-  const { fish, louse } = therapy.target;
-  fire({ fish, louse, point: louse.mesh.getWorldPosition(new THREE.Vector3()) });
-  therapy.target = null;
-  return true;
+  if (therapy.armed && !therapy.target) newMark();
+  // the mark holds its louse at the mark height: the fish trims its depth as it swims and turns
+  const tg = therapy.target;
+  if (tg?.fish.hold) {
+    const lensDy = lens.getWorldPosition(tmp2).y - robot.position.y; // the sight is at the lens, not the robot's origin
+    const err = yAt(therapy.markP) + lensDy - tg.louse.mesh.getWorldPosition(tmp).y;
+    tg.fish.hold.y += err * Math.min(1, dt * 4);
+  }
+  const need = Math.max(0.35, therapy.holdS);
+  if (onTarget()) {
+    if (therapy.lockT < need && therapy.lockT + dt >= need) { tone(1200, 1200, 0.08, 'square', 0.04); buzz(12); }
+    therapy.lockT += dt;
+    if (therapy.trigger === 'auto' && therapy.lockT >= need) therapyShoot();
+  } else therapy.lockT = Math.max(0, therapy.lockT - dt * 2);
 }
+
+/** A tap (or a full lock with nobody to tap). Hits only if the sight is on the louse and the lock is full. */
+function therapyShoot() {
+  if (!state.running || state.paused) return;
+  const now = performance.now() / 1000;
+  if (now - therapy.lastShot < 0.35) return;
+  if (therapy.resting) return;
+  const from = lens.getWorldPosition(new THREE.Vector3());
+  if (!therapy.armed) {
+    popText('Lower to reload ↓', from.clone().add(new THREE.Vector3(-0.8, 0.2, 0)), '#ffd28a', 17);
+    tone(220, 200, 0.08, 'sine', 0.04);
+    return;
+  }
+  const t = therapy.target, need = Math.max(0.35, therapy.holdS);
+  if (t && onTarget() && therapy.lockT < need) {
+    popText('Hold it…', from.clone().add(new THREE.Vector3(-0.8, 0.25, 0)), '#ffffff', 17);
+    return;
+  }
+  therapy.lastShot = now;
+  therapy.shots++;
+  if (t && onTarget()) {
+    therapy.hits++;
+    const quick = now - therapy.markAt < 6 + need ? 1 : 0;
+    state.combo = Math.max(0, state.combo); // fire() adds the streak
+    fire({ fish: t.fish, louse: t.louse, point: t.louse.mesh.getWorldPosition(new THREE.Vector3()) });
+    if (quick) { state.score += 5; }
+    therapy.armed = false;
+    therapy.lockT = 0;
+    const f = t.fish;
+    f.hold = undefined; f.dir = -1; // the clean fish turns and swims off
+    therapy.target = null;
+    setTimeout(() => popText('Lower to reload ↓', lens.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.8, -0.3, 0)), '#ffd28a', 16), 450);
+    updateHud();
+    return;
+  }
+  // a miss: the beam crosses open water. Nothing is lost but the streak.
+  const to = from.clone().add(new THREE.Vector3(-visibleHalfWidth(ROBOT_Z) * 2.2, 0, 0));
+  const len = from.distanceTo(to);
+  beam.scale.set(1, len, 1);
+  beam.position.copy(from).add(to).multiplyScalar(0.5);
+  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+  state.beamT = 0.2;
+  pulseFrom.copy(from); pulseTo.copy(to);
+  state.combo = 0;
+  let hint = 'Miss';
+  if (t) { const d = progAt(t.louse.mesh.getWorldPosition(tmp).y) - progAt(from.y); hint = d > 0 ? 'Miss · a bit higher ↑' : 'Miss · a bit lower ↓'; }
+  popText(hint, from.clone().add(new THREE.Vector3(-1.0, 0.25, 0)), '#ffd28a', 17);
+  tone(300, 160, 0.12, 'sawtooth', 0.04);
+}
+
+/** A repetition counted by the rep machine: a small mark at the robot, the shots stay the player's. */
+function therapyRep(n: number) {
+  if (!state.running) return;
+  popText(`Rep ${n} ✓`, lens.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-0.3, 0.7, 0)), '#b8ffcf', 18);
+}
+// kept for older callers: a counted repetition
+function therapyFire(): boolean { therapyRep(0); return false; }
 function stopRound() { state.running = false; state.paused = false; state.pending = null; therapy.target = null; document.body.classList.remove('show-hint'); syncBody(); }
 
 // ---------- explainer hooks (explainer.ts scripts the "How it works" sequence through these) ---------
@@ -796,6 +910,8 @@ function drawTracking(now: number) {
   const aim = demo.active ? demo.aim : state.pending ? { fish: state.pending.fish, louse: state.pending.louse } : therapy.target;
   const aimKey = aim ? aim.louse || aim.fish : null;
   if (aimKey !== lastAim) { lastAim = aimKey; aimAt = now; }
+  const therapyHud = state.mode === 'therapy' && !demo.active;
+  if (therapyHud) drawSight(W, now);
   if (!aim) return;
   const snap = Math.min(1, (now - aimAt) / 0.22); // brackets fly in and snap shut
   // corner brackets around the target fish
@@ -823,6 +939,7 @@ function drawTracking(now: number) {
   const dist = lens.getWorldPosition(new THREE.Vector3()).distanceTo(aim.louse ? aim.louse.mesh.getWorldPosition(tmp) : aim.fish.root.position);
   const draw = Math.min(1, Math.max(0, (now - aimAt - 0.1) / 0.35)); // the range line draws from the lens out
   fxc.globalAlpha = 1;
+  if (!therapyHud) {
   fxc.setLineDash([4, 5]);
   fxc.lineDashOffset = -now * 30;
   fxc.lineWidth = 1.2;
@@ -835,17 +952,68 @@ function drawTracking(now: number) {
   fxc.textAlign = 'center';
   fxc.fillText(`${dist.toFixed(1)}m`, (from.x + tgt.x) / 2, (from.y + tgt.y) / 2 - 8);
   fxc.globalAlpha = 1;
-  if (state.mode === 'therapy' && aim.louse && !demo.active) {
-    fxc.strokeStyle = therapy.resting ? 'rgba(255,255,255,.35)' : '#5dff8c';
-    fxc.lineWidth = 4;
-    fxc.beginPath();
-    fxc.arc(tgt.x, tgt.y, 17, -Math.PI / 2, -Math.PI / 2 + Math.max(0.001, therapy.progress) * Math.PI * 2);
-    fxc.stroke();
-    if (!therapy.resting && therapy.progress > 0.84) { // endpoint band reached: the lock pulses
-      fxc.strokeStyle = `rgba(93,255,140,${0.4 + 0.4 * Math.sin(now * 14)})`;
-      fxc.lineWidth = 2;
-      fxc.beginPath(); fxc.arc(tgt.x, tgt.y, 24, 0, Math.PI * 2); fxc.stroke();
-    }
+  }
+  if (therapyHud) drawLock(aim, tgt, now);
+}
+
+
+// Therapy: the sight is a horizontal line from the lens across the pen at the robot's height. It turns green
+// on the louse. The lock ring fills over the prescribed hold; full, it says TAP (or fires itself, propped up).
+function drawSight(W: number, now: number) {
+  const L = screenOf(lens);
+  const on = onTarget(), live = !therapy.resting && therapy.armed;
+  fxc.save();
+  const g = fxc.createLinearGradient(L.x, 0, 0, 0);
+  const col = on ? '93,255,140' : live ? '255,255,255' : '255,210,138';
+  g.addColorStop(0, `rgba(${col},${on ? 0.95 : 0.6})`);
+  g.addColorStop(1, `rgba(${col},0)`);
+  fxc.strokeStyle = g;
+  fxc.lineWidth = on ? 3 : 1.5;
+  fxc.setLineDash(on ? [] : [10, 8]);
+  fxc.lineDashOffset = -now * 40;
+  fxc.beginPath(); fxc.moveTo(L.x - 14, L.y); fxc.lineTo(0, L.y); fxc.stroke();
+  fxc.setLineDash([]);
+  // the endpoint band on the cable: where the marks sit (progress 0.92–1.0)
+  const top = screenOfY(yAt(1)), bot = screenOfY(yAt(0.92)), x = Math.min(W - 8, L.x + 30);
+  fxc.fillStyle = 'rgba(93,255,140,.22)';
+  fxc.fillRect(x - 3, top, 6, bot - top);
+  fxc.strokeStyle = 'rgba(93,255,140,.7)';
+  fxc.lineWidth = 1;
+  fxc.strokeRect(x - 3, top, 6, bot - top);
+  if (!therapy.armed && !therapy.resting) {
+    // reload: an arrow under the robot that bobs downward
+    const y = L.y + 70 + Math.sin(now * 6) * 6;
+    fxc.fillStyle = '#ffd28a';
+    fxc.font = '900 15px system-ui, sans-serif';
+    fxc.textAlign = 'right';
+    fxc.fillText('Lower to reload ↓', L.x - 26, y);
+  }
+  fxc.restore();
+}
+function screenOfY(y: number) { tmp.set(ROBOT_X, y, ROBOT_Z).project(camera); return (-tmp.y * 0.5 + 0.5) * canvas.clientHeight; }
+function drawLock(aim: { fish: Fish; louse: Louse | null }, tgt: { x: number; y: number }, now: number) {
+  if (!aim.louse || aim !== therapy.target) return;
+  const need = Math.max(0.35, therapy.holdS), k = Math.min(1, therapy.lockT / need);
+  fxc.strokeStyle = 'rgba(255,255,255,.25)';
+  fxc.lineWidth = 4;
+  fxc.beginPath(); fxc.arc(tgt.x, tgt.y, 20, 0, Math.PI * 2); fxc.stroke();
+  if (k > 0) {
+    fxc.strokeStyle = '#5dff8c';
+    fxc.beginPath(); fxc.arc(tgt.x, tgt.y, 20, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); fxc.stroke();
+  }
+  if (k >= 1 && onTarget()) {
+    const r = 26 + 4 * Math.sin(now * 12);
+    fxc.strokeStyle = 'rgba(93,255,140,.75)';
+    fxc.lineWidth = 2;
+    fxc.beginPath(); fxc.arc(tgt.x, tgt.y, r, 0, Math.PI * 2); fxc.stroke();
+    fxc.font = '900 18px system-ui, sans-serif';
+    fxc.textAlign = 'center';
+    fxc.lineWidth = 4; fxc.strokeStyle = 'rgba(0,30,30,.7)';
+    const label = therapy.trigger === 'auto' ? 'FIRE' : 'TAP!';
+    fxc.strokeText(label, tgt.x, tgt.y - 36); fxc.fillStyle = '#b8ffcf'; fxc.fillText(label, tgt.x, tgt.y - 36);
+  } else if (therapy.holdS > 0 && k > 0 && onTarget()) {
+    fxc.font = '800 14px system-ui, sans-serif'; fxc.textAlign = 'center'; fxc.fillStyle = '#fff';
+    fxc.fillText(`hold ${Math.max(0, need - therapy.lockT).toFixed(1)}s`, tgt.x, tgt.y - 32);
   }
 }
 
@@ -917,8 +1085,10 @@ function frame(t: number) {
 
   // robot follows its target height along the cable: it accelerates and settles instead of snapping
   const dy = state.robotTargetY - robot.position.y;
-  const want = THREE.MathUtils.clamp(dy * 7, -ROBOT_SPEED, ROBOT_SPEED);
-  robotVel += (want - robotVel) * Math.min(1, dt * 9);
+  // in therapy the robot is the leg's aim: it follows closely (a faster cable winch), still without snapping
+  const th = state.mode === 'therapy' && state.running;
+  const want = THREE.MathUtils.clamp(dy * (th ? 14 : 7), -(th ? 9 : ROBOT_SPEED), th ? 9 : ROBOT_SPEED);
+  robotVel += (want - robotVel) * Math.min(1, dt * (th ? 16 : 9));
   robot.position.y += THREE.MathUtils.clamp(robotVel * dt, -Math.abs(dy), Math.abs(dy));
   robot.rotation.z = THREE.MathUtils.clamp(robotVel * 0.05, -0.12, 0.12) + Math.sin(now * 0.9) * 0.015; // swings on the cable
   robot.position.x = ROBOT_X + Math.sin(now * 1.3) * 0.02;
@@ -1035,7 +1205,7 @@ requestAnimationFrame(frame);
 updateHud();
 
 // The interface therapy/mode.ts uses.
-export const game = { startRound, stopRound, therapy, therapyFire, tone, buzz, banner, demo: demoApi, get score() { return state.score; }, get running() { return state.running; } };
+export const game = { startRound, stopRound, therapy, therapyFire, therapyRep, therapyShoot, tone, buzz, banner, demo: demoApi, get score() { return state.score; }, get running() { return state.running; } };
 
 // test hook for automated checks (no effect on play)
-(window as any).__penPatrol = { beam, robot, state, therapy, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };
+(window as any).__penPatrol = { yAt, progAt, onTarget, lens, beam, robot, state, therapy, fishes, spawnLouse, startRound, screenOf, onTap, liceTotal };

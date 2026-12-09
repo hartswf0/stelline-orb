@@ -4,7 +4,7 @@
 
 There are two ways to play:
 - **Arcade (touch).** Tap the lice.
-- **Therapy (exercise).** A clinician-prescribed exercise fires the laser. It's counted by MediaPipe pose from the phone's camera, or, for hip flexion and heel slides, by the phone's motion sensor with the phone lying on the thigh. It follows the momsaic therapy suite ([Creekkeeper](https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch), [Riffle](https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch)). See [Therapy mode](#therapy-mode).
+- **Therapy (exercise).** A clinician-prescribed exercise aims the laser: lift to the endpoint to line the robot up with a louse, hold as prescribed, then tap to fire, and lower to reload. The movement is measured by MediaPipe pose from the phone's camera, or, for hip flexion and heel slides, by the phone's motion sensor with the phone lying on the thigh. It follows the momsaic therapy suite ([Creekkeeper](https://hartswf0.github.io/momsaic/creekkeeper/final/?scene=lousewatch), [Riffle](https://hartswf0.github.io/momsaic/riffle.html?world=lousewatch)). See [Therapy mode](#therapy-mode).
 
 **Source video:** the YouTube Short *"Norway Deploys 2,000 AI Laser Robots to Protect Salmon"* (Dr Ben Miles, `4tZxbfxT3w8`). Underwater robots ride a cable in a salmon net pen, spot sea lice with a camera and shoot them off with a laser.
 
@@ -143,14 +143,20 @@ It's built to behave exactly like the suite, so a repetition counts here as it d
 | **Phone placement** | On the leg (motion sensor), propped up (front camera), or held by a helper (back camera) | Riffle's "where is the phone" placements |
 | **Calibration** | Helper frames the joints (chips turn green), then records the player's start and approved endpoint from 6–12 steady samples; the two must differ clearly | Creekkeeper `capture` / `calibration` |
 | **Safeguards** | Lost tracking or a frame gap pauses the count; a moved camera or an interrupted app asks for a reframe and keeps the count; camera off after 5 idle minutes or 30 in all; wake lock while the camera is on; optional spoken prompts | Creekkeeper `app.js` |
-| **Done screen** | "n / N game-detected repetitions … This is not a medical assessment." A short record (date, exercise, side, phone placement, n / N) is kept in `localStorage` (`penPatrolSessions`), nothing uploaded | Creekkeeper's done screen |
+| **Done screen** | "n / N game-detected repetitions … Lice zapped: h of s shots. This is not a medical assessment." A short record (date, exercise, side, phone placement, n / N) is kept in `localStorage` (`penPatrolSessions`), nothing uploaded | Creekkeeper's done screen |
 
-In the pen, therapy mode has nothing to lose:
-- There's no fish welfare, no lice limit and no clock.
-- The pen keeps a few lice in view, and the robot tracks the nearest one by itself.
-- The green ring around the target fills as the movement approaches the endpoint, and pulses in the endpoint band.
-- Each counted repetition fires the laser and zaps that louse. If no louse is in view, one is put on a fish first, so a rep always lands.
-- Taps on the pen are ignored, because the player is across the room. **Rest** pauses everything.
+**In the pen: aim with the leg, fire with a tap.** Therapy mode has nothing to lose: no fish welfare, no lice limit, no clock.
+
+| | |
+|---|---|
+| **Aim** | The movement's progress, from the recorded start (0) to the approved endpoint (1), is the robot's height on its cable. A sight line runs from the lens across the pen at that height. The robot follows the movement closely. |
+| **Mark** | One salmon swims in and holds station across from the robot. It carries a single louse at a height inside the endpoint band (progress 0.92–1.0). A green band on the cable shows where marks sit. Reaching the mark means reaching the prescribed endpoint. |
+| **Lock** | While the sight is on the louse (within 0.09 of the range), the lock ring fills over the prescribed hold, at least 0.35 s, with a countdown. Full, it reads **TAP!** |
+| **Fire** | A tap anywhere on the pen fires. With the phone on the thigh, the player taps it. With *Someone holds it*, the helper taps. With *Propped up*, nobody can reach the phone, so a full lock fires by itself (**FIRE**). A tap before the lock is full says *Hold it…* and doesn't fire. A tap off target misses across open water and hints *a bit higher ↑* or *lower ↓*. A miss costs only the streak. |
+| **Reload** | After a hit the clean fish swims off and the robot says **Lower to reload ↓**. The next mark comes in only once the movement is back near the start (progress < 0.25). That's one repetition: out, hold, fire, back. |
+| **Never further** | Aim is capped at the endpoint: going past it aims no higher. Past 1.28× the range, Creekkeeper's rep machine resets, the robot drops, and the player is told to return to the start. |
+
+The clinical count is still Creekkeeper's rep machine. Each counted repetition shows *Rep n ✓* at the robot. The result screen gives the repetitions and, separately, the lice zapped and shots fired. Taps on the pen in therapy never steer the robot. **Rest** pauses everything.
 
 With a camera, the preview stays docked in the top-left corner during play, with the skeleton drawn on it. On the leg there's no preview.
 
@@ -200,6 +206,15 @@ The factory needs three r187's ES modules. The repo's vendored `assets/three.min
 - No page errors.
 
 **The real MediaPipe path** (Pixel 7, Chromium fake camera): the 0.10.21 SDK (from npm, served locally because jsDelivr was blocked from the build machine) and the real `pose_landmarker_lite` model loaded in about 7 s, and pose inference ran on every frame. With no person in the fake camera's picture, the app showed "Show required joints" and kept *Record* disabled, as it should. The right-side joint ids came out as 12/24/26. Hiding the page stopped the camera and asked for a retry.
+
+**Aim and fire** ([`test/aim.cjs`](../tools/pen-patrol/test/aim.cjs), iPhone 13 portrait and landscape, synthetic thigh):
+- A tap with the leg down misses. Halfway gives no lock.
+- With a 1 s hold prescribed, a tap at 0.7 s doesn't fire. After the hold, a tap hits.
+- A second tap before lowering asks for a reload.
+- 15% past the endpoint aims no higher. 50% past resets and drops the robot.
+- Lowering reloads.
+- The session finished 4 / 4 repetitions.
+- Propped up, full locks fired by themselves: 2 / 2.
 
 **On the leg** ([`test/leg.cjs`](../tools/pen-patrol/test/leg.cjs), iPhone 13 portrait and landscape): the test plays a thigh through synthetic `devicemotion` events. Calibrating at 0° and 18° counted 3 of 3 prescribed hip-flexion reps. Tilting the opposite way counted nothing. Knee extension did not offer the leg placement. Setup has no `select` or `input` fields.
 
